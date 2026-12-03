@@ -205,7 +205,7 @@ export function nextAnimationFrame(frameWindow: Window) {
   })
 }
 
-export const PRINT_CSS = `<style>@media print{body{margin:0;padding:12mm}table{page-break-inside:avoid}pre{white-space:pre-wrap;word-break:break-all}img{max-width:100%;page-break-inside:avoid}h1,h2,h3,h4,h5,h6{page-break-after:avoid}.reader-header,.reader-toolbar,.search-panel,.reader-status,.sheet-backdrop{display:none!important}}</style>`
+export const PRINT_CSS = `<style>@media print{body{margin:0;padding:12mm}table{page-break-inside:avoid}pre{white-space:pre-wrap;word-break:break-all}img{max-width:100%;page-break-inside:avoid}h1,h2,h3,h4,h5,h6{page-break-after:avoid}.reader-header,.reader-toolbar,.search-panel,.reader-status,.sheet-backdrop,[data-reader-control]{display:none!important}.windows-markdown-table table{display:table!important}.windows-markdown-table thead{display:table-header-group!important;position:static!important;clip-path:none!important}.windows-markdown-table tbody{display:table-row-group!important}.windows-markdown-table tr{display:table-row!important}.windows-markdown-table td,.windows-markdown-table th{display:table-cell!important}.windows-markdown-table td::before{display:none!important}}</style>`
 
 export function buildPrintDocument(title: string, bodyHtml: string) {
   return `<!doctype html>
@@ -259,7 +259,7 @@ export function highlightMatches(container: HTMLElement, query: string) {
   const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT, {
     acceptNode(node) {
       const parent = node.parentElement
-      return parent?.closest('style, script, [data-search-exclude="true"], .katex')
+      return parent?.closest('style, script, [data-search-exclude="true"], [data-reader-control], .katex')
         ? NodeFilter.FILTER_REJECT
         : NodeFilter.FILTER_ACCEPT
     },

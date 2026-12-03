@@ -14,6 +14,7 @@ vi.mock('./desktop-platform', () => ({ desktopPlatform: {
 } }))
 
 const renderSettings = () => render(<SettingsPage settings={DEFAULT_READER_SETTINGS} resolvedTheme="light" onSetSettings={vi.fn()} />)
+const openFileSettings = () => fireEvent.click(screen.getByRole('button', { name: '文件与启动' }))
 
 beforeEach(() => vi.clearAllMocks())
 afterEach(cleanup)
@@ -21,6 +22,7 @@ afterEach(cleanup)
 describe('desktop file open preference', () => {
   it('defaults to the current window, saves a change and restores the saved choice', async () => {
     const view = renderSettings()
+    openFileSettings()
     const row = await screen.findByRole('button', { name: /双击文件打开方式.*当前窗口$/ })
     fireEvent.click(row)
     await waitFor(() => expect(desktopPlatform.setExternalOpenMode).toHaveBeenCalledWith('newWindow'))
@@ -28,6 +30,7 @@ describe('desktop file open preference', () => {
     view.unmount()
     vi.mocked(desktopPlatform.getExternalOpenMode).mockResolvedValueOnce('newWindow')
     renderSettings()
+    openFileSettings()
     fireEvent.click(await screen.findByRole('button', { name: /双击文件打开方式.*新窗口$/ }))
     await waitFor(() => expect(desktopPlatform.setExternalOpenMode).toHaveBeenLastCalledWith('currentWindow'))
     await screen.findByRole('button', { name: /双击文件打开方式.*当前窗口$/ })
@@ -37,6 +40,7 @@ describe('desktop file open preference', () => {
   it('keeps the saved choice and shows an error when persistence fails', async () => {
     vi.mocked(desktopPlatform.setExternalOpenMode).mockRejectedValueOnce(new Error('disk full'))
     renderSettings()
+    openFileSettings()
     fireEvent.click(await screen.findByRole('button', { name: /双击文件打开方式.*当前窗口$/ }))
     expect(await screen.findByRole('alert')).toHaveProperty('textContent', '保存失败，打开方式未更改，请重试。')
     expect(screen.getByRole('button', { name: /双击文件打开方式.*当前窗口$/ })).toHaveProperty('disabled', false)
@@ -44,6 +48,7 @@ describe('desktop file open preference', () => {
 
   it('refreshes the shared preference when returning from another window', async () => {
     renderSettings()
+    openFileSettings()
     await screen.findByRole('button', { name: /双击文件打开方式.*当前窗口$/ })
     vi.mocked(desktopPlatform.getExternalOpenMode).mockResolvedValueOnce('newWindow')
     fireEvent.focus(window)

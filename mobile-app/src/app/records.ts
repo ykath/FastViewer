@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { base64ToBytes } from '../encoding'
 import type { DocumentRecord, DocumentType } from '../document-types'
 import { useDocumentStore } from '../use-document-store'
-import { DEFAULT_READER_SETTINGS } from '../reader-settings'
+import { DEFAULT_READER_SETTINGS, DESKTOP_THEMES } from '../reader-settings'
 import type { ReaderSettings } from '../reader-settings'
 import type { DesktopDirectoryDocument } from '../desktop-platform'
 
@@ -73,31 +73,39 @@ export function usePersistentDocuments() {
   return useDocumentStore(seedDocuments)
 }
 
-export function usePersistentSettings() {
-  return usePersistentState<ReaderSettings>(SETTINGS_KEY, DEFAULT_READER_SETTINGS)
+function readReaderSettings(): ReaderSettings {
+  try {
+    const stored: unknown = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? 'null')
+    if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return DEFAULT_READER_SETTINGS
+    const settings = { ...DEFAULT_READER_SETTINGS, ...stored }
+    if (!DESKTOP_THEMES.includes(settings.themeMode)) settings.themeMode = 'system'
+    return settings
+  } catch {
+    return DEFAULT_READER_SETTINGS
+  }
 }
 
-export function usePersistentState<T>(key: string, initialValue: T) {
-  const [value, setValue] = useState<T>(() => {
-    try {
-      const raw = localStorage.getItem(key)
-      if (!raw) return initialValue
-      const parsed = JSON.parse(raw) as T
-      if (parsed && initialValue && typeof parsed === 'object' && typeof initialValue === 'object'
-        && !Array.isArray(parsed) && !Array.isArray(initialValue)) {
-        return { ...initialValue, ...parsed }
-      }
-      return parsed
-    } catch {
-      return initialValue
-    }
-  })
-
+export function usePersistentSettings() {
+  const [value, setValue] = useState(readReaderSettings)
   useEffect(() => {
-    localStorage.setItem(key, JSON.stringify(value))
-  }, [key, value])
+    const sync = (event: StorageEvent) => {
+      if (event.key === SETTINGS_KEY || event.key === null) setValue(readReaderSettings())
+    }
+    window.addEventListener('storage', sync)
+    return () => window.removeEventListener('storage', sync)
+  }, [])
 
-  return [value, setValue] as const
+  const update = (next: ReaderSettings) => {
+    const changed = Object.fromEntries(Object.entries(next).filter(([key, setting]) => setting !== value[key as keyof ReaderSettings]))
+    const merged = { ...readReaderSettings(), ...changed }
+    try {
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(merged))
+    } catch {
+      // Keep the current window usable if storage is unavailable.
+    }
+    setValue(merged)
+  }
+  return [value, update] as const
 }
 
 export function createRecordFromBytes({

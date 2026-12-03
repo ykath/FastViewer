@@ -85,7 +85,7 @@ button:focus-visible {
 }
 
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) {
+  :root:not([data-theme]) {
     --surface: #101512;
     --surface-muted: #161d19;
     --reader-surface: #111713;
@@ -109,4 +109,42 @@ button:focus-visible {
   body {
     background: var(--surface);
   }
+}
+
+:root[data-theme='warm'] {
+  color-scheme: light;
+  --surface: #faf3e6;
+  --surface-muted: #efe4d0;
+  --reader-surface: #fff8e8;
+  --control: #f1e6d3;
+  --control-pressed: #e6d7bb;
+  --border: #cebea5;
+  --text: #433427;
+  --text-strong: #2e2118;
+  --text-muted: #695645;
+  --accent: #84522d;
+  --accent-soft: #f2e1c9;
+  --code-bg: #362a20;
+  --code-text: #fff2dc;
+}
+
+:root[data-theme='contrast'] {
+  color-scheme: dark;
+  --surface: #080808;
+  --surface-muted: #141414;
+  --reader-surface: #050505;
+  --control: #1e1e1e;
+  --control-pressed: #333;
+  --border: #9e9e9e;
+  --text: #fff;
+  --text-strong: #fff;
+  --text-muted: #dedede;
+  --accent: #ffdf57;
+  --accent-soft: #302601;
+  --success-bg: #102d1c;
+  --success-text: #bcffce;
+  --warning-bg: #3b2a12;
+  --warning-text: #ffe299;
+  --code-bg: #111;
+  --code-text: #fff;
 }

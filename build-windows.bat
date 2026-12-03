@@ -9,7 +9,6 @@ echo.
 
 set "PROJECT_ROOT=%~dp0"
 set "MOBILE_APP=%PROJECT_ROOT%mobile-app"
-set "OUTPUT_DIR=%MOBILE_APP%\release\windows"
 set "CARGO_HTTP_MULTIPLEXING=false"
 
 echo [1/5] Checking toolchain...
@@ -39,8 +38,6 @@ echo [2/5] Installing locked dependencies...
 cd /d "%MOBILE_APP%"
 call npm ci
 if %errorlevel% neq 0 (echo ERROR: npm ci failed & exit /b 1)
-for /f "usebackq tokens=*" %%I in (`node -p "require('./package.json').version"`) do set "APP_VERSION=%%I"
-if not defined APP_VERSION (echo ERROR: package version could not be read & exit /b 1)
 node scripts\check-version.mjs
 if %errorlevel% neq 0 (echo ERROR: version check failed & exit /b 1)
 echo.
@@ -56,28 +53,10 @@ if %errorlevel% neq 0 (echo ERROR: Tauri build failed & exit /b 1)
 echo.
 
 echo [5/5] Collecting build artifacts...
-if not exist "%OUTPUT_DIR%" mkdir "%OUTPUT_DIR%"
-copy /Y "%MOBILE_APP%\src-tauri\target\release\lightpage.exe" "%OUTPUT_DIR%\LightPage.exe" >nul
-if %errorlevel% neq 0 (echo ERROR: LightPage.exe was not found & exit /b 1)
-copy /Y "%MOBILE_APP%\src-tauri\target\release\lightpage.exe" "%OUTPUT_DIR%\LightPage_%APP_VERSION%_windows-x64.exe" >nul
-if %errorlevel% neq 0 (echo ERROR: versioned LightPage.exe could not be created & exit /b 1)
-
-set "NSIS_INSTALLER=%MOBILE_APP%\src-tauri\target\release\bundle\nsis\LightPage_%APP_VERSION%_x64-setup.exe"
-if not exist "%NSIS_INSTALLER%" (
-  echo ERROR: NSIS installer was not found
-  exit /b 1
-)
-if exist "%OUTPUT_DIR%\LightPage_%APP_VERSION%_windows-x64-setup.exe" del /Q "%OUTPUT_DIR%\LightPage_%APP_VERSION%_windows-x64-setup.exe"
-copy /Y "%NSIS_INSTALLER%" "%OUTPUT_DIR%\LightPage_%APP_VERSION%_windows-x64-setup.exe" >nul
-if not exist "%OUTPUT_DIR%\LightPage_%APP_VERSION%_windows-x64-setup.exe" (
-  echo ERROR: NSIS installer was not found
-  exit /b 1
-)
-
+powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%MOBILE_APP%\scripts\collect-windows-artifacts.ps1"
+if %errorlevel% neq 0 (echo ERROR: Windows artifacts could not be collected & exit /b 1)
 echo ============================================
 echo   BUILD SUCCESS - UNSIGNED WINDOWS BUILD
-echo   EXE:   %OUTPUT_DIR%\LightPage_%APP_VERSION%_windows-x64.exe
-echo   SETUP: %OUTPUT_DIR%\LightPage_%APP_VERSION%_windows-x64-setup.exe
 echo ============================================
 echo NOTE: Unsigned builds may trigger Windows SmartScreen.
 

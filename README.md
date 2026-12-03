@@ -6,12 +6,12 @@
 
 ## 当前版本状态
 
-轻页的 Windows 与 Android 源码版本均为 1.6.5，公开安装包按平台发布：
+Windows 2.0 在 `windows/main` 开发，Android 在 `main` 独立维护。公开安装包按平台发布。
 
 | 平台 | 当前源码版本 | 最新公开 Release | 说明 |
 | --- | --- | --- | --- |
-| Windows x64 | **1.6.5** | **v1.6.5** | 提供未签名的安装版和便携版 |
-| Android | **1.6.5**（`versionCode 15`） | **v1.6.1** | Android 公开版为正式证书签名 APK |
+| Windows x64 | **2.0.0** | **v1.6.5** | Windows 分支构建安装版、便携版和 SHA-256 校验文件 |
+| Android | 以 `main` 为准 | **v1.6.1** | Android 公开版为正式证书签名 APK |
 
 > `v1.6.5` 发布 Windows 构建；Android 请下载 `v1.6.1` 中的 APK。从调试证书安装的旧版本升级到正式签名 APK 时，需要先卸载再安装。
 
@@ -21,7 +21,7 @@
 
 ### Windows 1.6.5
 
-[前往最新 Release](https://github.com/ykath/FastViewer/releases/latest)：
+[前往 Windows v1.6.5 发布页](https://github.com/ykath/FastViewer/releases/tag/v1.6.5)：
 
 - [安装版：LightPage_1.6.5_windows-x64-setup.exe](https://github.com/ykath/FastViewer/releases/download/v1.6.5/LightPage_1.6.5_windows-x64-setup.exe)
 - [便携版：LightPage_1.6.5_windows-x64.exe](https://github.com/ykath/FastViewer/releases/download/v1.6.5/LightPage_1.6.5_windows-x64.exe)
@@ -92,13 +92,20 @@ Android 最新公开安装包位于 [v1.6.1 Release](https://github.com/ykath/Fa
 
 其他限制：
 
-- Windows 用多个独立窗口对照阅读，不提供多标签或后台标签恢复。
+- Windows 2.0 可在同一窗口打开多个文档标签，也可新建独立阅读窗口。在「设置 → 文件与启动」可以开启主窗口标签恢复。
 - Windows 只枚举和打开受支持的 Markdown / HTML 文档；目录收藏不是完整的文件管理器或在线工作区。
 - Android 的 RAR 解压依赖当前原生库，不支持 RAR5 或加密压缩包；这类文件请转换为 ZIP 或 RAR4。
 - HTML 默认采用最小权限沙箱策略；被拦截的脚本或远程资源需要用户明确授权，不能假定任意网页应用都能完整运行。
 - Android 1.6.1 使用正式证书签名；Windows 仍未代码签名。调试证书安装的 Android 版本不能直接覆盖正式包。
 
 ## 版本变化
+
+### 2.0.0（Windows 开发分支）
+
+- 保留现有阅读界面，首页增加文件分类、固定目录和继续阅读入口，桌面设置按外观、阅读、文件与隐私分组。
+- 顶部标签支持批量打开、关闭和键盘切换，各标签单独保留阅读、查找与源码视图状态。
+- Markdown 表格根据正文宽度换行，窄窗按行组织内容，每张表可单独复制。新增暖纸与高对比主题和 Windows 专用图标。
+- 同一用户下，现有 NSIS 安装可直接运行新版安装程序原地升级。Windows 发版标签使用 `windows-v*`，本地运行 `build-windows.bat` 生成安装版、便携版和 `SHA256SUMS.txt`。
 
 ### v1.6.5（Windows）
 

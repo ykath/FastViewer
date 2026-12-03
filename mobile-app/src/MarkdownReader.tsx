@@ -24,6 +24,8 @@ import { buildRenderPlan, createRenderPlan, reconcileRenderPlans } from './rende
 import type { RenderBlock, RenderPlan } from './render-plan'
 import { allocateMarkdownHeadingId, classifyMarkdownLink } from './html-processing'
 import { contentRenderRevision } from './render-revision'
+import { desktopPlatform } from './desktop-platform'
+import { DesktopMarkdownTable } from './reader/DesktopMarkdownTable'
 
 type MarkdownReaderProps = {
   content: string
@@ -213,8 +215,10 @@ function createMarkdownComponents(
     h4: heading(4),
     h5: heading(5),
     h6: heading(6),
-    table({ children }) {
-      return <ScrollableTableWrap>{children}</ScrollableTableWrap>
+    table({ children, node }) {
+      return desktopPlatform.isDesktop()
+        ? <DesktopMarkdownTable node={node}>{children}</DesktopMarkdownTable>
+        : <ScrollableTableWrap>{children}</ScrollableTableWrap>
     },
     pre({ children, node, ...props }) {
       const code = node?.children.find((child): child is Element => child.type === 'element' && child.tagName === 'code')

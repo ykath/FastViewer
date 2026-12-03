@@ -1,0 +1,276 @@
+.windows-home-layout-mobile {
+  display: contents;
+}
+
+.windows-tab-strip {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  height: 44px;
+  padding-inline: 10px;
+  gap: 6px;
+  background: var(--surface-muted);
+  border-bottom: 1px solid var(--border);
+}
+
+.windows-tab-list {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: stretch;
+  gap: 3px;
+  height: 100%;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.windows-tab {
+  flex: 0 1 245px;
+  min-width: 122px;
+  display: flex;
+  align-items: center;
+  margin-top: 3px;
+  border: 1px solid transparent;
+  border-radius: 7px 7px 0 0;
+}
+
+.windows-tab.selected {
+  background: var(--reader-surface);
+  border-color: var(--border);
+  box-shadow: inset 0 2px var(--accent);
+}
+
+.windows-tab-name,
+.windows-tab-close,
+.windows-tab-add.icon-button {
+  height: 33px;
+  border: 0;
+  color: var(--text);
+  background: transparent;
+  border-radius: 5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.windows-tab-name {
+  flex: 1;
+  min-width: 0;
+  padding-inline: 8px 0;
+  text-align: left;
+  font-size: 13px;
+}
+
+.windows-tab-name span,
+.windows-sections button span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.windows-tab-close,
+.windows-tab-add.icon-button {
+  width: 32px;
+  flex: none;
+  justify-content: center;
+}
+
+.windows-tab-name svg,
+.windows-sections button svg {
+  flex: none;
+}
+
+.windows-tab button:hover,
+.windows-tab-add.icon-button:hover {
+  background: var(--control);
+}
+
+html[data-runtime='desktop'] .view-reader .windows-tab-strip {
+  position: fixed;
+  z-index: 32;
+  inset: 0 0 auto 92px;
+}
+
+html[data-runtime='desktop'] .view-reader:has(.windows-tab-strip) .page-reader { padding-top: 108px; }
+html[data-runtime='desktop'] .view-reader:has(.windows-tab-strip) .reader-header { top: 44px; }
+html[data-runtime='desktop'] .view-reader:has(.windows-tab-strip) .desktop-toc { top: 108px; }
+html[data-runtime='desktop'] .view-reader:has(.windows-tab-strip) .search-panel { top: 114px; }
+html[data-runtime='desktop'] .view-reader:has(.windows-tab-strip) .html-frame.isolated {
+  height: calc(100svh - 196px);
+  min-height: calc(100svh - 196px);
+  max-height: none;
+}
+
+.windows-home-layout,
+.windows-settings-layout {
+  display: grid;
+  grid-template-columns: minmax(140px, 185px) minmax(0, 1fr);
+  align-items: start;
+  gap: clamp(16px, 2.5vw, 32px);
+}
+
+.windows-home-page .quick-actions {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 15px 0 22px;
+}
+
+.windows-home-page .home-header,
+.windows-settings-page .simple-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.windows-sections {
+  display: grid;
+  align-content: start;
+  gap: 5px;
+  padding: 9px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface-muted);
+}
+
+.windows-sections + .windows-sections { margin-top: 12px; }
+.windows-sections h2 { margin: 7px 8px 4px; color: var(--text-muted); font-size: 12px; }
+
+.windows-sections button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  min-width: 0;
+  background: none;
+  text-align: left;
+  border: 0;
+  border-radius: 6px;
+  padding-inline: 8px;
+  color: var(--text);
+  font-size: 14px;
+}
+
+.windows-sections button:hover,
+.windows-sections button[aria-current='true'] {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.windows-sections button[aria-current='true'] { font-weight: 700; }
+
+.windows-home-list-title,
+.windows-settings-content > h2 {
+  margin: 0 0 13px;
+  color: var(--text-strong);
+  font-size: 21px;
+}
+
+.windows-resume {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  min-width: 0;
+  width: 100%;
+  padding: 11px 15px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface-muted);
+  color: var(--text);
+  text-align: left;
+}
+
+.windows-resume:hover { background: var(--accent-soft); }
+.windows-resume-icon { display: grid; place-items: center; flex: none; width: 45px; height: 45px; border-radius: 8px; color: var(--accent); background: var(--accent-soft); }
+.windows-resume-document { display: grid; gap: 4px; flex: 1; min-width: 0; }
+.windows-resume-document strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.windows-resume-document small { color: var(--text-muted); }
+
+.windows-settings-page .simple-header { margin-bottom: 20px; }
+.windows-settings-content { min-width: 0; }
+.windows-appearance { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 16px; }
+.windows-theme-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+
+.windows-theme-options button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 46px;
+  min-width: 0;
+  padding: 6px 8px;
+  text-align: left;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+}
+
+.windows-theme-options button[aria-pressed='true'] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 700; }
+.theme-swatch { display: grid; place-items: center; width: 24px; height: 24px; line-height: 1; flex: none; border: 1px solid #8c9b92; border-radius: 4px; font: 650 10px system-ui, sans-serif; }
+.theme-swatch.swatch-system { background: #e3f3ed; color: #14513e; }
+.theme-swatch.swatch-light { background: #fffdf8; color: #183a2e; }
+.theme-swatch.swatch-dark { background: #13231c; color: #c3f4e4; }
+.theme-swatch.swatch-warm { background: #fff8e8; color: #734626; }
+.theme-swatch.swatch-contrast { background: #080808; color: #ffdf57; }
+
+.windows-reading-preview { min-width: 0; background: var(--reader-surface); border: 1px solid var(--border); border-radius: 8px; }
+.preview-caption { padding: 10px 12px; display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 12px; color: var(--text-muted); background: var(--surface-muted); border-bottom: 1px solid var(--border); }
+.preview-body { padding: 12px; overflow-wrap: anywhere; font-size: 13px; line-height: 1.55; }
+.preview-body h3 { margin: 0; font-size: 15px; color: var(--text-strong); }
+.preview-body code { padding: 2px 3px; background: var(--code-bg); color: var(--code-text); }
+.preview-link { color: var(--accent); text-decoration: underline; }
+.preview-body table { width: 100%; table-layout: fixed; border-collapse: collapse; text-align: left; }
+.preview-body th, .preview-body td { border: 1px solid var(--border); padding: 4px 5px; }
+.preview-body th { background: var(--surface-muted); }
+.windows-setting-reset { width: fit-content; margin-top: 10px; }
+
+.windows-markdown-table { min-width: 0; }
+.windows-markdown-table .markdown-table-wrap { overflow: visible; }
+.windows-markdown-table .markdown-table-wrap::after { display: none; }
+.windows-markdown-table table { width: 100%; table-layout: fixed; }
+.windows-markdown-table .markdown-table-wrap th,
+.windows-markdown-table .markdown-table-wrap td {
+  vertical-align: top;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: normal;
+}
+.windows-markdown-table td :is(a, code, pre), .windows-markdown-table th :is(a, code) { white-space: normal; overflow-wrap: anywhere; }
+.windows-markdown-table td img { max-width: 100%; height: auto; }
+.windows-markdown-table td .katex, .windows-markdown-table td .katex .base { white-space: normal; }
+.windows-markdown-table .table-copy-tools { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-bottom: 6px; color: var(--text-muted); font-size: 12px; }
+.table-copy-tools button { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; padding: 5px 9px; border: 1px solid var(--border); border-radius: 6px; background: var(--control); color: var(--text-strong); }
+.table-copy-tools button:hover { background: var(--accent-soft); color: var(--accent); }
+.windows-markdown-table.stacked :is(table, tbody, tr) { display: block; }
+.windows-markdown-table.stacked colgroup { display: none; }
+.windows-markdown-table.stacked thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.windows-markdown-table.stacked tbody tr + tr { border-top: 1px solid var(--border); }
+.windows-markdown-table.stacked .markdown-table-wrap td {
+  display: grid;
+  grid-template-columns: minmax(0, 28%) minmax(0, 1fr);
+  gap: 9px;
+  border: 0;
+  padding-block: 6px;
+}
+.windows-markdown-table.stacked td::before { content: attr(data-column); font-weight: 650; color: var(--text-muted); }
+.table-cell-value { display: block; min-width: 0; overflow: hidden; }
+.table-wide-dialog { width: min(800px, 86vw); border: 1px solid var(--border); border-radius: 9px; color: var(--text); background: var(--reader-surface); }
+.table-wide-dialog form { display: flex; justify-content: flex-end; }
+.table-wide-content { padding-top: 12px; overflow: auto; }
+.table-wide-content .table-cell-value { width: max-content; overflow: visible; padding-bottom: 6px; }
+
+@media (max-width: 1060px) {
+  .windows-appearance { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 880px) {
+  .windows-home-layout, .windows-settings-layout { grid-template-columns: minmax(0, 1fr); }
+  .windows-sections { display: flex; flex-wrap: wrap; }
+  .windows-sections button { flex: 1 0 auto; }
+}
+
+@media (max-width: 719px) {
+  html[data-runtime='desktop'] .view-reader .windows-tab-strip { left: 0; }
+}

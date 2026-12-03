@@ -11,6 +11,7 @@ export function useReaderSearch({
   htmlSrcDoc,
   contentRef,
   iframeRef,
+  initial,
 }: {
   fileType: string
   contentLength: number
@@ -19,13 +20,15 @@ export function useReaderSearch({
   htmlSrcDoc: string | undefined
   contentRef: RefObject<HTMLElement | null>
   iframeRef: RefObject<HTMLIFrameElement | null>
+  initial?: { searchOpen: boolean; query: string; searchIndex: number }
 }) {
-  const [searchOpen, setSearchOpen] = useState(false)
-  const [query, setQuery] = useState('')
-  const [debouncedQuery, setDebouncedQuery] = useState('')
-  const [searchIndex, setSearchIndex] = useState(0)
+  const [searchOpen, setSearchOpen] = useState(initial?.searchOpen ?? false)
+  const [query, setQuery] = useState(initial?.query ?? '')
+  const [debouncedQuery, setDebouncedQuery] = useState(initial?.query ?? '')
+  const [searchIndex, setSearchIndex] = useState(initial?.searchIndex ?? 0)
   const [searchCount, setSearchCount] = useState(0)
   const searchMatchesRef = useRef<HTMLElement[]>([])
+  const lastIndexedQuery = useRef(initial?.query ?? '')
 
   const getSearchContainer = useCallback(() => {
     if (fileType === 'html') {
@@ -58,7 +61,9 @@ export function useReaderSearch({
     })
     searchMatchesRef.current = matches
     setSearchCount(matches.length)
-    setSearchIndex(0)
+    const sameQuery = lastIndexedQuery.current === debouncedQuery
+    lastIndexedQuery.current = debouncedQuery
+    setSearchIndex((index) => sameQuery ? Math.min(index, Math.max(0, matches.length - 1)) : 0)
   }, [contentLength, debouncedQuery, getSearchContainer, htmlFrameVersion, htmlSrcDoc, readerMode])
 
   useEffect(() => {

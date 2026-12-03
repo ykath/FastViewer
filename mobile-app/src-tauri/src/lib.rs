@@ -236,10 +236,11 @@ fn open_reader_window_impl(
     app: &tauri::AppHandle,
     path: &Path,
     request: &DesktopOpenRequest,
+    reuse_window: bool,
 ) -> Result<(), String> {
     allow_request(app, path)?;
     let documents = app.state::<WindowDocuments>();
-    let existing_label = {
+    let existing_label = if reuse_window {
         let guard = documents
             .0
             .lock()
@@ -248,6 +249,8 @@ fn open_reader_window_impl(
             AssociationAction::Focus(label) => Some(label),
             AssociationAction::OpenNew => None,
         }
+    } else {
+        None
     };
     if let Some(label) = existing_label {
         if let Some(window) = app.get_webview_window(&label) {
@@ -347,7 +350,7 @@ fn open_association_requests(app: tauri::AppHandle, requests: Vec<(PathBuf, Desk
                 continue;
             }
             if mode == ExternalOpenMode::NewWindow
-                && open_reader_window_impl(&app, &path, &request).is_ok()
+                && open_reader_window_impl(&app, &path, &request, true).is_ok()
             {
                 continue;
             }
@@ -362,7 +365,7 @@ fn open_association_requests(app: tauri::AppHandle, requests: Vec<(PathBuf, Desk
                     present_webview_window(&window);
                 }
             } else {
-                let _ = open_reader_window_impl(&app, &path, &request);
+                let _ = open_reader_window_impl(&app, &path, &request, true);
             }
         }
     });
@@ -680,7 +683,7 @@ fn list_directory_documents(path: String) -> Result<DesktopDirectoryListing, Str
 #[tauri::command]
 async fn open_reader_window(app: tauri::AppHandle, path: String) -> Result<(), String> {
     let (canonical, request) = validate_open_path(path, "picker")?;
-    open_reader_window_impl(&app, &canonical, &request)
+    open_reader_window_impl(&app, &canonical, &request, false)
 }
 
 #[tauri::command]
@@ -777,7 +780,7 @@ pub fn run() {
                     .extend(main_requests.into_iter().map(|(_, request)| request));
             }
             for (path, request) in extra_requests {
-                if open_reader_window_impl(app.handle(), &path, &request).is_err() {
+                if open_reader_window_impl(app.handle(), &path, &request, true).is_err() {
                     let _ = enqueue_open_request(app.handle(), request);
                 }
             }
@@ -790,6 +793,8 @@ pub fn run() {
                     *last = Some(window.label().to_string());
                 }
             } else if matches!(event, tauri::WindowEvent::Destroyed) {
+                app.state::<DesktopWorkspaceState>()
+                    .close_document_watches(window.label());
                 if let Ok(mut documents) = app.state::<WindowDocuments>().0.lock() {
                     documents.remove(window.label());
                 }

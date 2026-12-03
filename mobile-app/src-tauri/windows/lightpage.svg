@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>LightPage for Windows</title>
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="#086c62"/>
+  <path d="M15 23v26h23M23 15h17l8 8v21H23z" fill="none" stroke="#fff" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M40 15v9h8M30 30h11m-11 6h8" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

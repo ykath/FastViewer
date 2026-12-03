@@ -1,6 +1,6 @@
 export type DiagramStyle = 'refined' | 'original'
 export type ThemeMode = 'light' | 'dark'
-export type ThemePreference = ThemeMode | 'system'
+export type ThemePreference = ThemeMode | 'system' | 'warm' | 'contrast'
 export type ExternalResourcePolicy = 'block' | 'ask' | 'allowTrusted'
 
 export type ReaderSettings = {
@@ -19,6 +19,7 @@ export type ReaderSettings = {
   cacheLimitMb: 128 | 256 | 512
   desktopRecentDocuments: boolean
   desktopHtmlOpenWith: boolean
+  desktopRestoreTabs: boolean
   librarySearchEnabled?: boolean
 }
 
@@ -38,17 +39,21 @@ export const DEFAULT_READER_SETTINGS: ReaderSettings = {
   cacheLimitMb: 256,
   desktopRecentDocuments: true,
   desktopHtmlOpenWith: false,
+  desktopRestoreTabs: false,
   librarySearchEnabled: true,
 }
 
-export function nextThemePreference(current: ThemePreference): ThemePreference {
-  if (current === 'system') return 'light'
-  if (current === 'light') return 'dark'
-  return 'system'
+export const DESKTOP_THEMES = ['system', 'light', 'dark', 'warm', 'contrast'] as const
+
+export function nextThemePreference(current: ThemePreference, desktop = false): ThemePreference {
+  const themes: readonly ThemePreference[] = desktop ? DESKTOP_THEMES : ['system', 'light', 'dark']
+  return themes[(themes.indexOf(current) + 1) % themes.length]
 }
 
 export function themePreferenceLabel(theme: ThemePreference) {
   if (theme === 'system') return '跟随系统'
+  if (theme === 'warm') return '暖纸'
+  if (theme === 'contrast') return '高对比'
   return theme === 'light' ? '浅色' : '深色'
 }
 

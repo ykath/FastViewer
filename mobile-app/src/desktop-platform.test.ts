@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest'
-import { createDesktopPlatform, desktopDocumentId, extractLocalMarkdownImageSources, splitDroppedDocuments } from './desktop-platform'
+import { createDesktopPlatform, desktopDocumentId, extractLocalMarkdownImageSources } from './desktop-platform'
 import type { DesktopOpenRequest, DesktopPlatformDependencies } from './desktop-platform'
 
 function createDependencies(overrides: Partial<DesktopPlatformDependencies> = {}): DesktopPlatformDependencies {
@@ -27,27 +27,19 @@ function createDependencies(overrides: Partial<DesktopPlatformDependencies> = {}
   }
 }
 
-describe('splitDroppedDocuments', () => {
-  it('keeps the first drop in the current window when nothing is open', () => {
-    expect(splitDroppedDocuments(['a.md', 'b.md'], false)).toEqual({
-      current: 'a.md',
-      extra: ['b.md'],
-    })
-  })
-
-  it('sends every drop to a new window when a document is already open', () => {
-    expect(splitDroppedDocuments(['a.md', 'b.md'], true)).toEqual({
-      current: null,
-      extra: ['a.md', 'b.md'],
-    })
-  })
-
-  it('returns an empty split for no files', () => {
-    expect(splitDroppedDocuments([], true)).toEqual({ current: null, extra: [] })
-  })
-})
-
 describe('desktop platform adapter', () => {
+  it('keeps the order of readable picker files and removes duplicate canonical paths', async () => {
+    const paths = ['C:/first.md', 'missing.md', 'C:/FIRST.md', 'C:/last.html']
+    const openDialog = vi.fn(async () => paths) as DesktopPlatformDependencies['openDialog']
+    const invoke = vi.fn(async (_command, args) => {
+      const path = String(args?.path).toLowerCase()
+      if (path === 'missing.md') throw new Error('missing')
+      return { path, fileName: path.split('/').at(-1), size: 7, source: 'picker' }
+    }) as DesktopPlatformDependencies['invoke']
+    const desktop = createDesktopPlatform(createDependencies({ openDialog, invoke }))
+    await expect(desktop.pickDocuments()).resolves.toMatchObject([{ path: 'c:/first.md' }, { path: 'c:/last.html' }])
+    expect(openDialog).toHaveBeenCalledWith(expect.objectContaining({ multiple: true }))
+  })
   it('marks desktop and web runtimes without invoking native APIs', () => {
     const desktop = createDesktopPlatform(createDependencies())
     desktop.applyRuntimeMarker()

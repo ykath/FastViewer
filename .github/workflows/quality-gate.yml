@@ -1,40 +1,13 @@
-name: Quality Gate
+name: Windows Quality Gate
 
 on:
   push:
+    branches: [windows/main]
+    tags: ['windows-v*']
   pull_request:
+    branches: [windows/main]
 
 jobs:
-  web-and-android:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: mobile-app
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: mobile-app/package-lock.json
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 21
-      - uses: android-actions/setup-android@v3
-      - run: npm ci
-      - run: node scripts/check-version.mjs
-      - run: npm run lint
-      - run: npm run test
-      - run: npm run build
-      - run: npm run check:bundle
-      - run: npx playwright install --with-deps chromium
-      - run: npm run test:e2e
-      - run: npx cap sync android
-      - run: chmod +x android/gradlew
-      - run: ./gradlew :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease :app:lintDebug
-        working-directory: mobile-app/android
-
   windows-desktop:
     runs-on: windows-latest
     defaults:
@@ -60,3 +33,14 @@ jobs:
       - run: npx playwright install chromium
       - run: npm run test:e2e
       - run: npm run desktop:build
+      - name: Collect Windows packages and checksums
+        shell: pwsh
+        run: ./scripts/collect-windows-artifacts.ps1
+      - name: Upload Windows packages
+        if: startsWith(github.ref, 'refs/tags/windows-v')
+        uses: actions/upload-artifact@v4
+        with:
+          name: LightPage-Windows-x64
+          path: |
+            mobile-app/release/windows/LightPage_*_windows-x64*.exe
+            mobile-app/release/windows/SHA256SUMS.txt

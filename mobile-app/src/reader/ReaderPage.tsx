@@ -32,8 +32,18 @@ import { buildRichTextPayload, waitForRichTextRender, writePlainTextToClipboard,
 import { canonicalText, reanchorAnnotation, sha256Text } from '../annotations'
 import { contentRenderRevision } from '../render-revision'
 import '../App.css'
+export type DesktopReaderUi = {
+  readerMode: ReaderMode
+  searchOpen: boolean
+  query: string
+  searchIndex: number
+  desktopTocOpen: boolean
+  directoryMode: 'chapters' | 'files' | 'annotations'
+}
+
 export type ReaderPageProps = {
   document: DocumentRecord
+  desktopUi?: Map<string, DesktopReaderUi>
   packageDocuments: DocumentRecord[]
   settings: ReaderSettings
   resolvedTheme: ThemeMode
@@ -68,6 +78,7 @@ export type ReaderPageProps = {
 
 export function ReaderPage({
   document,
+  desktopUi,
   packageDocuments,
   settings,
   resolvedTheme,
@@ -94,9 +105,10 @@ export function ReaderPage({
   pendingSearchQuery,
 }: ReaderPageProps) {
   const isDesktop = desktopPlatform.isDesktop()
+  const [restoredUi] = useState(() => desktopUi?.get(document.id))
   const [tocOpen, setTocOpen] = useState(false)
-  const [desktopTocOpen, setDesktopTocOpen] = useState(true)
-  const [desktopDirectoryMode, setDesktopDirectoryMode] = useState<'chapters' | 'files' | 'annotations'>('chapters')
+  const [desktopTocOpen, setDesktopTocOpen] = useState(restoredUi?.desktopTocOpen ?? (!isDesktop || window.innerWidth >= 900))
+  const [desktopDirectoryMode, setDesktopDirectoryMode] = useState<DesktopReaderUi['directoryMode']>(restoredUi?.directoryMode ?? 'chapters')
   const [annotationKindFilter, setAnnotationKindFilter] = useState<'all' | 'highlight' | 'note' | 'bookmark'>('all')
   const [annotationStatusFilter, setAnnotationStatusFilter] = useState<'all' | 'active' | 'orphaned'>('all')
   const [tocQuery, setTocQuery] = useState('')
@@ -125,7 +137,7 @@ export function ReaderPage({
   const [removedShareCardPages, setRemovedShareCardPages] = useState<number[]>([])
   const [immersive, setImmersive] = useState(false)
   const [readerMode, setReaderMode] = useState<ReaderMode>(
-    document.fileSize >= FILE_SIZE_DANGER ? 'source' : 'rendered',
+    restoredUi?.readerMode ?? (document.fileSize >= FILE_SIZE_DANGER ? 'source' : 'rendered'),
   )
   const [renderFailed, setRenderFailed] = useState(false)
   const [markdownRenderAttempt, setMarkdownRenderAttempt] = useState(0)
@@ -429,23 +441,29 @@ export function ReaderPage({
     htmlSrcDoc: htmlInfo?.srcDoc,
     contentRef,
     iframeRef,
+    initial: restoredUi,
   })
 
   useEffect(() => {
-    if (activeDocumentIdRef.current === document.id) return
+    desktopUi?.set(document.id, { readerMode, searchOpen, query, searchIndex, desktopTocOpen, directoryMode: desktopDirectoryMode })
+  }, [desktopUi, document.id, readerMode, searchOpen, query, searchIndex, desktopTocOpen, desktopDirectoryMode])
+
+  useEffect(() => {
+    if (activeDocumentIdRef.current === document.id && !linkNavigationHeadingId) return
     activeDocumentIdRef.current = document.id
 
-    setQuery('')
-    setDebouncedQuery('')
-    setSearchOpen(false)
-    setSearchIndex(0)
+    if (!desktopUi) {
+      setQuery('')
+      setDebouncedQuery('')
+      setSearchOpen(false)
+      setSearchIndex(0)
+      setReaderMode(document.fileSize >= FILE_SIZE_DANGER ? 'source' : 'rendered')
+    }
     setTocQuery('')
     setTocOpen(false)
-    setDesktopTocOpen(true)
     setMenuOpen(false)
     const pendingHeadingId = linkNavigationHeadingId
     setActiveHeadingId(pendingHeadingId ?? document.lastReadHeadingId ?? '')
-    setReaderMode(document.fileSize >= FILE_SIZE_DANGER ? 'source' : 'rendered')
     setRenderFailed(false)
     setAllowExternalOnce(false)
     setReaderToolsOpen(false)
@@ -455,7 +473,7 @@ export function ReaderPage({
     window.setTimeout(() => {
       const scroller = scrollRef.current
       if (!scroller) return
-      const headingId = pendingHeadingId ?? document.lastReadHeadingId
+      const headingId = pendingHeadingId ?? (desktopUi && document.lastReadPosition > 0 ? undefined : document.lastReadHeadingId)
       if (headingId) {
         let target: HTMLElement | null | undefined
         try {
@@ -477,7 +495,7 @@ export function ReaderPage({
       scroller.scrollTo({ top: restoredTop })
     }, 0)
     if (pendingHeadingId) onConsumeLinkNavigationHeading()
-  }, [document.fileSize, document.fileType, document.id, document.lastReadHeadingId, document.lastReadPosition, document.lastReadProgress, linkNavigationHeadingId, onConsumeLinkNavigationHeading, setDebouncedQuery, setQuery, setSearchIndex, setSearchOpen])
+  }, [desktopUi, document.fileSize, document.fileType, document.id, document.lastReadHeadingId, document.lastReadPosition, document.lastReadProgress, linkNavigationHeadingId, onConsumeLinkNavigationHeading, setDebouncedQuery, setQuery, setSearchIndex, setSearchOpen])
 
   useEffect(() => {
     if (!pendingSearchQuery) return
@@ -558,7 +576,7 @@ export function ReaderPage({
   const toggleTheme = () => {
     onSetSettings({
       ...settings,
-      themeMode: nextThemePreference(settings.themeMode),
+      themeMode: nextThemePreference(settings.themeMode, isDesktop),
     })
   }
 

@@ -107,7 +107,7 @@ struct DocumentWatch {
 pub struct DesktopWorkspaceState {
     workspaces: Mutex<HashMap<String, RegisteredWorkspace>>,
     workspace_watches: Mutex<HashMap<String, RecommendedWatcher>>,
-    watches: Mutex<HashMap<String, DocumentWatch>>,
+    watches: Mutex<HashMap<(String, String), DocumentWatch>>,
     index_cancellations: Mutex<HashMap<String, Arc<AtomicBool>>>,
 }
 
@@ -402,7 +402,7 @@ pub fn prepare_workspace_open(
 
 #[tauri::command]
 pub fn watch_document(
-    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
     state: tauri::State<'_, DesktopWorkspaceState>,
     document_id: String,
     document_path: String,
@@ -425,6 +425,7 @@ pub fn watch_document(
         .filter_map(|path| path.parent().map(Path::to_path_buf))
         .collect();
     let event_id = document_id.clone();
+    let watch_key = (window.label().to_string(), document_id);
     let callback_targets = targets.clone();
     let mut watcher = RecommendedWatcher::new(
         move |result: notify::Result<notify::Event>| {
@@ -443,7 +444,7 @@ pub fn watch_document(
                 EventKind::Create(_) => "created",
                 _ => "changed",
             };
-            let _ = app.emit(
+            let _ = window.emit(
                 "desktop-file-changed",
                 DesktopFileChange {
                     document_id: event_id.clone(),
@@ -463,7 +464,7 @@ pub fn watch_document(
         .watches
         .lock()
         .map_err(|_| "文件监听注册表不可用".to_string())?
-        .insert(document_id, DocumentWatch { _watcher: watcher });
+        .insert(watch_key, DocumentWatch { _watcher: watcher });
     Ok(())
 }
 
@@ -530,6 +531,7 @@ pub fn get_document_revision(document_path: String) -> Result<DesktopDocumentRev
 
 #[tauri::command]
 pub fn unwatch_document(
+    window: tauri::WebviewWindow,
     state: tauri::State<'_, DesktopWorkspaceState>,
     document_id: String,
 ) -> Result<(), String> {
@@ -537,8 +539,16 @@ pub fn unwatch_document(
         .watches
         .lock()
         .map_err(|_| "文件监听注册表不可用".to_string())?
-        .remove(&document_id);
+        .remove(&(window.label().to_string(), document_id));
     Ok(())
+}
+
+impl DesktopWorkspaceState {
+    pub(crate) fn close_document_watches(&self, label: &str) {
+        if let Ok(mut watches) = self.watches.lock() {
+            watches.retain(|(window, _), _| window != label);
+        }
+    }
 }
 
 fn index_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {

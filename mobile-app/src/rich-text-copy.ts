@@ -65,7 +65,7 @@ export async function buildRichTextPayload(
   replaceImageFallbacks(clone)
   replaceVideoPlayers(clone)
   unwrapMatches(clone, 'mark.search-hit, mark.annotation-highlight')
-  clone.querySelectorAll('.markdown-table-hscroll').forEach((element) => element.remove())
+  clone.querySelectorAll('.markdown-table-hscroll, [data-reader-control]').forEach((element) => element.remove())
   unwrapMatches(clone, '.markdown-table-block, .markdown-table-wrap, .render-block')
   clone.querySelectorAll('style, script, button, .mermaid-render-host, .mermaid-status, .mermaid-fallback, .mermaid-zoom-overlay').forEach((element) => element.remove())
   clone.querySelectorAll('svg').forEach((element) => element.remove())

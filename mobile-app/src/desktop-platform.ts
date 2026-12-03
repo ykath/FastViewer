@@ -93,6 +93,11 @@ export function createDesktopPlatform(dependencies: DesktopPlatformDependencies 
 
   const prepareRequest = (path: string, source: DesktopOpenRequest['source']) =>
     dependencies.invoke<DesktopOpenRequest>('prepare_open_request', { path, source })
+  const documentFilters = [
+    { name: 'Markdown', extensions: ['md', 'markdown', 'mdown'] },
+    { name: 'HTML', extensions: ['html', 'htm', 'xhtml'] },
+    { name: 'ZIP 文档包', extensions: ['zip'] },
+  ]
 
   return {
     isDesktop,
@@ -114,14 +119,21 @@ export function createDesktopPlatform(dependencies: DesktopPlatformDependencies 
         multiple: false,
         directory: false,
         title: '打开 Markdown 或 HTML 文件',
-        filters: [
-          { name: 'Markdown', extensions: ['md', 'markdown', 'mdown'] },
-          { name: 'HTML', extensions: ['html', 'htm', 'xhtml'] },
-          { name: 'ZIP 文档包', extensions: ['zip'] },
-        ],
+        filters: documentFilters,
       })
       if (!selected || Array.isArray(selected)) return null
       return prepareRequest(selected, 'picker')
+    },
+
+    async pickDocuments(): Promise<DesktopOpenRequest[]> {
+      if (!isDesktop()) return []
+      const selected = await dependencies.openDialog({ multiple: true, title: '打开文档', filters: documentFilters })
+      if (!selected) return []
+      const prepared = await Promise.allSettled([selected].flat().map((path) => prepareRequest(path, 'picker')))
+      const rejected = prepared.find((item) => item.status === 'rejected')
+      const requests = prepared.flatMap((item) => item.status === 'fulfilled' ? [item.value] : [])
+      if (!requests.length && rejected) throw rejected.reason
+      return [...new Map(requests.map((request) => [request.path, request])).values()]
     },
 
     async prepareDocument(path: string, source: DesktopOpenRequest['source'] = 'drop') {
@@ -472,13 +484,6 @@ export function createDesktopPlatform(dependencies: DesktopPlatformDependencies 
 export function bootDocumentPath() {
   const value = (globalThis as { __LIGHTPAGE_DOCUMENT_PATH__?: unknown }).__LIGHTPAGE_DOCUMENT_PATH__
   return typeof value === 'string' && value.length > 0 ? value : null
-}
-
-export function splitDroppedDocuments<T>(files: readonly T[], hasOpenDocument: boolean) {
-  if (files.length === 0) return { current: null as T | null, extra: [] as T[] }
-  if (hasOpenDocument) return { current: null as T | null, extra: [...files] }
-  const [current, ...extra] = files
-  return { current: current ?? null, extra }
 }
 
 function sameDocumentRevision(left: DesktopDocumentRevision, right: DesktopDocumentRevision) {

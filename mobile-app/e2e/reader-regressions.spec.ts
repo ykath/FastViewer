@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { fileURLToPath } from 'node:url'
 
 const filler = Array.from({ length: 30 }, (_, index) => `填充段落 ${index} ${'正文'.repeat(24)}`).join('\n\n')
 
@@ -59,10 +60,15 @@ test('目录跳转在阅读器重绘后仍定位到原来的标题', async ({ pa
 })
 
 test('滚动保存阅读位置时视频元素不被替换', async ({ page }) => {
+  const clip = 'https://example.com/clip.webm'
+  await page.route(clip, (route) => route.fulfill({
+    path: fileURLToPath(new URL('./fixtures/clip.webm', import.meta.url)),
+    contentType: 'video/webm',
+  }))
   await openMarkdown(page, '视频稳定.md', [
     '# 视频',
     '开头正文。',
-    '![片段](https://example.com/clip.mp4)',
+    `![片段](${clip})`,
     filler,
     '## 末尾',
     '末尾正文。',
@@ -74,7 +80,7 @@ test('滚动保存阅读位置时视频元素不被替换', async ({ page }) => 
   await page.locator('.page-reader').evaluate((element) => { element.scrollTop = element.scrollHeight })
   await page.waitForTimeout(900)
   await expect(page.locator('video.markdown-video[data-stable="kept"]')).toHaveCount(1)
-  await expect(page.locator('video.markdown-video source')).toHaveAttribute('src', 'https://example.com/clip.mp4')
+  await expect(page.locator('video.markdown-video source')).toHaveAttribute('src', clip)
 })
 
 test('相对文档链接可回到本文章节，缺失文档给出提示', async ({ page }) => {

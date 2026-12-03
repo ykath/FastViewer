@@ -1,15 +1,19 @@
 import { type FileSortMode, type HomeTab } from '../app/types'
 import { collapsePackageDocuments, formatBytes, formatTime } from '../app/records'
 import { EmptyState } from '../ui/chrome'
-import { AppWindow, Copy, FileCode2, FileText, FolderOpen, Search, ShieldCheck, Star, X } from 'lucide-react'
+import { AppWindow, ArrowRight, BookOpen, Clock, Copy, FileCode2, FileText, FolderOpen, Search, ShieldCheck, Star, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { DocumentRecord } from '../document-types'
 import type { HomeSearchResult } from '../search/library-search'
+import type { PinnedDirectory } from '../desktop-directories'
 import type { WorkspaceSearchHit } from '../domain-models'
 import { displayDirectoryFromDocumentPath } from '../desktop-directories'
 import '../App.css'
 export type HomePageProps = {
+  desktop?: boolean
+  pinnedDirectories?: PinnedDirectory[]
+  onBrowseDirectory?: (directory: PinnedDirectory) => void
   activeTab: HomeTab
   documents: DocumentRecord[]
   onTabChange: (tab: HomeTab) => void
@@ -26,6 +30,9 @@ export type HomePageProps = {
 }
 
 export function HomePage({
+  desktop = false,
+  pinnedDirectories = [],
+  onBrowseDirectory,
   activeTab,
   documents,
   onTabChange,
@@ -101,13 +108,20 @@ export function HomePage({
 
   const clearLabel = activeTab === 'favorite' ? '清空收藏' : activeTab === 'library' ? '移出文件库' : '清理未收藏记录'
 
+  const latest = activeTab === 'recent' && !query.trim() ? files[0] : undefined
+  const categories = [
+    { id: 'recent', title: '最近阅读', Icon: Clock },
+    { id: 'library', title: '文件库', Icon: BookOpen },
+    { id: 'favorite', title: '收藏', Icon: Star },
+  ] as const
+
   return (
-    <section className="page page-home" aria-label="轻页首页">
+    <section className={`page page-home${desktop ? ' windows-home-page' : ''}`} aria-label="轻页首页">
       <header className="home-header">
         <div>
-          <p className="eyebrow">LightPage</p>
+          {!desktop && <p className="eyebrow">LightPage</p>}
           <h1>轻页</h1>
-          <p className="home-subtitle">Markdown / HTML 阅读器</p>
+          {!desktop && <p className="home-subtitle">Markdown / HTML 阅读器</p>}
         </div>
         <span className="file-count">{documents.length} 个文件</span>
       </header>
@@ -123,12 +137,12 @@ export function HomePage({
         </button>
       </section>
 
-      <div className="local-note">
+      {!desktop && <div className="local-note">
         <ShieldCheck size={16} />
         <span>文件默认仅在本机处理，不上传内容。</span>
-      </div>
+      </div>}
 
-      <nav className="segmented" aria-label="文件分类">
+      {!desktop && <nav className="segmented" aria-label="文件分类">
         <button
           className={activeTab === 'recent' ? 'active' : ''}
           type="button"
@@ -150,7 +164,25 @@ export function HomePage({
         >
           文件库
         </button>
-      </nav>
+      </nav>}
+
+      <div className={desktop ? 'windows-home-layout' : 'windows-home-layout-mobile'}>
+        {desktop && <aside className="windows-home-categories">
+          <nav className="windows-sections" aria-label="文件分类">{categories.map(({ id, title, Icon }) => (
+            <button key={id} type="button" aria-current={activeTab === id ? 'true' : undefined} onClick={() => onTabChange(id)}><Icon size={16} />{title}</button>
+          ))}</nav>
+          {pinnedDirectories.length > 0 && <nav className="windows-sections fixed-folders" aria-label="固定目录">
+            <h2>固定目录</h2>
+            {pinnedDirectories.map((directory) => <button key={directory.id} type="button" title={directory.path} onClick={() => onBrowseDirectory?.(directory)}><FolderOpen size={16} /><span>{directory.name}</span></button>)}
+          </nav>}
+        </aside>}
+        <div className={desktop ? 'windows-home-document-list' : 'windows-home-layout-mobile'}>
+          {desktop && <h2 className="windows-home-list-title">{categories.find(({ id }) => id === activeTab)?.title}</h2>}
+          {desktop && latest && <button className="windows-resume" type="button" onClick={() => onOpenFile(latest)}>
+            <span className="windows-resume-icon"><FileText size={22} /></span>
+            <span className="windows-resume-document"><small>继续阅读</small><strong>{latest.packageName ?? latest.fileName}</strong></span>
+            <ArrowRight size={18} />
+          </button>}
 
       <section className="library-tools" aria-label="文件筛选和存储管理">
         <label className="library-search">
@@ -306,6 +338,8 @@ export function HomePage({
         )}
       </section>
       )}
+        </div>
+      </div>
     </section>
   )
 }

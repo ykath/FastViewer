@@ -7,7 +7,7 @@ import { finishPerformanceSpan, startPerformanceSpan } from './performance-metri
 import { decodeDocumentBytes } from './decode-document'
 import { nextThemePreference } from './reader-settings'
 import type { ThemeMode } from './reader-settings'
-import { desktopDocumentId, desktopPlatform, splitDroppedDocuments } from './desktop-platform'
+import { desktopDocumentId, desktopPlatform } from './desktop-platform'
 import type { DesktopDirectoryListing, DesktopOpenRequest } from './desktop-platform'
 import { isDirectoryPinned, loadPinnedDirectories, normalizeDirectoryPath, pinDirectory, savePinnedDirectories, unpinDirectory } from './desktop-directories'
 import { ensureLibraryIndex, setLibraryIndexEnabled } from './search/library-index'
@@ -17,6 +17,7 @@ import type { DirectorySortMode, PinnedDirectory } from './desktop-directories'
 import { matchCommandShortcut } from './desktop-commands'
 import type { DesktopCommand } from './desktop-commands'
 import './App.css'
+import './windows.css'
 import {
   FastViewerFiles,
   FILE_SIZE_DANGER,
@@ -51,6 +52,9 @@ import {
   usePersistentSettings,
 } from './app/records'
 import { BottomNav, CommandPalette, DirectoryBrowserPopover, LoadingState, OpenErrorState, PasteOpenDialog } from './ui/chrome'
+import { DesktopTabs } from './desktop-tabs'
+import { DESKTOP_TABS_KEY, loadDesktopTabs } from './desktop-tab-storage'
+import type { DesktopReaderUi } from './reader/ReaderPage'
 import { HomePage } from './home/HomePage'
 import { ReaderPage } from './reader/ReaderPage'
 import { createNativeOpenQueue } from './app/native-open-queue'
@@ -63,6 +67,10 @@ function App() {
   const [activeTab, setActiveTab] = useState<HomeTab>('recent')
   const [documents, setDocuments, documentsHydrated, loadStoredDocument, documentRepository] = usePersistentDocuments()
   const [activeDocumentId, setActiveDocumentId] = useState(documents[0]?.id ?? '')
+  const [desktopTabIds, setDesktopTabIds] = useState<string[]>([])
+  const [primaryDesktopWindow, setPrimaryDesktopWindow] = useState(false)
+  const [desktopReaderUi] = useState(() => new Map<string, DesktopReaderUi>())
+  const desktopNavigation = useRef(0)
   const [fileError, setFileError] = useState<FileOpenError | null>(null)
   const [toast, setToast] = useState<ToastState | null>(null)
   const [settings, setSettings] = usePersistentSettings()
@@ -80,8 +88,8 @@ function App() {
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false)
   const [commandQuery, setCommandQuery] = useState('')
   const [readerBackStack, setReaderBackStack] = useState<string[]>([])
-  const [linkNavigationHeadingId, setLinkNavigationHeadingId] = useState<string | null>(null)
-  const [pendingSearchQuery, setPendingSearchQuery] = useState<string | null>(null)
+  const [linkNavigationHeading, setLinkNavigationHeading] = useState<{ documentId: string; headingId: string } | null>(null)
+  const [pendingSearch, setPendingSearch] = useState<{ documentId: string; query: string } | null>(null)
   const [searchIndexBytes, setSearchIndexBytes] = useState(0)
   const [windowDocumentReady, setWindowDocumentReady] = useState(() => !desktopPlatform.isDesktop())
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -93,22 +101,29 @@ function App() {
   const documentsRef = useRef(documents)
   const desktopRefreshTimersRef = useRef(new Map<string, number>())
   const desktopRefreshInFlightRef = useRef(new Set<string>())
-  const desktopRefreshPendingRef = useRef(new Map<string, 'auto' | 'manual'>())
+  const desktopRefreshPendingRef = useRef(new Map<string, 'auto' | 'watch' | 'manual'>())
   const desktopRevisionRef = useRef(new Map<string, string>())
+  const desktopWatchRef = useRef<{ documentId: string; watchId: string } | null>(null)
   const lastDropRef = useRef({ signature: '', receivedAt: 0, processing: false })
-  const hasOpenDesktopDocumentRef = useRef(false)
+  const settingsRef = useRef(settings)
   const isDesktop = desktopPlatform.isDesktop()
 
-  const activeDocument = documents.find((doc) => doc.id === activeDocumentId) ?? documents[0]
+  const activeDocument = documents.find((doc) => doc.id === activeDocumentId) ?? (isDesktop ? undefined : documents[0])
+  const desktopTabs = desktopTabIds.flatMap((id) => {
+    const tab = documents.find((doc) => doc.id === id)
+    return tab ? [tab] : []
+  })
+  const requestedTheme = settings.themeMode === 'system' ? systemTheme : settings.themeMode
+  const displayTheme = !isDesktop && (requestedTheme === 'warm' || requestedTheme === 'contrast') ? systemTheme : requestedTheme
+  const resolvedTheme: ThemeMode = displayTheme === 'contrast' ? 'dark' : displayTheme === 'warm' ? 'light' : displayTheme
 
-  const resolvedTheme: ThemeMode = settings.themeMode === 'system' ? systemTheme : settings.themeMode
 
   useEffect(() => {
     activeDocumentIdRef.current = activeDocumentId
     viewRef.current = view
     documentsRef.current = documents
-    hasOpenDesktopDocumentRef.current = isDesktop && view === 'reader' && Boolean(activeDocument)
-  }, [activeDocument, activeDocumentId, documents, isDesktop, view])
+    settingsRef.current = settings
+  }, [activeDocumentId, documents, settings, view])
 
   useEffect(() => {
     const media = window.matchMedia?.('(prefers-color-scheme: dark)')
@@ -124,8 +139,8 @@ function App() {
   }, [])
 
   useEffect(() => {
-    document.documentElement.dataset.theme = resolvedTheme
-  }, [resolvedTheme])
+    document.documentElement.dataset.theme = displayTheme
+  }, [displayTheme])
 
   useEffect(() => {
     desktopPlatform.applyRuntimeMarker()
@@ -192,10 +207,24 @@ function App() {
   }, [view])
 
   useEffect(() => {
-    if (!activeDocumentId && documents[0]) {
+    if (!isDesktop && !activeDocumentId && documents[0]) {
       setActiveDocumentId(documents[0].id)
     }
-  }, [activeDocumentId, documents])
+  }, [activeDocumentId, documents, isDesktop])
+
+  useEffect(() => {
+    if (!primaryDesktopWindow || !windowDocumentReady) return
+    try {
+      if (settings.desktopRestoreTabs) {
+        localStorage.setItem(DESKTOP_TABS_KEY, JSON.stringify({ ids: desktopTabIds, active: activeDocumentId }))
+      } else {
+        localStorage.removeItem(DESKTOP_TABS_KEY)
+      }
+    } catch {
+      // The reading window stays usable if session storage is unavailable.
+    }
+  }, [activeDocumentId, desktopTabIds, primaryDesktopWindow, settings.desktopRestoreTabs, windowDocumentReady])
+
 
   const showToast = (message: string, tone: ToastState['tone'] = 'normal') => {
     if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current)
@@ -208,7 +237,8 @@ function App() {
 
   const showError = (code: FileOpenErrorCode, message: string) => {
     setFileError({ code, message })
-    setView('error')
+    if (isDesktop && viewRef.current === 'reader') showToast(message, 'warning')
+    else setView('error')
   }
 
   const persistDocuments = useCallback((updater: (items: DocumentRecord[]) => DocumentRecord[]) => {
@@ -219,13 +249,34 @@ function App() {
     })
   }, [setDocuments])
 
+  useEffect(() => {
+    if (!isDesktop || !activeDocumentId) return
+    // The record and its reading position stay in the library. Reload large
+    // background files from their original path when the user returns to them.
+    const canUnload = (item: DocumentRecord) => item.id !== activeDocumentId
+      && item.payloadLoaded === true && item.fileSize >= 1024 * 1024
+      && !item.archiveStorageId && /^(?:[a-zA-Z]:[\\/]|\\\\)/.test(item.sourceUri ?? '')
+    if (!documentsRef.current.some(canUnload)) return
+    persistDocuments((items) => items.map((item) => canUnload(item) ? {
+      ...item, content: '', rawBase64: undefined, archiveResources: undefined, payloadLoaded: false,
+    } : item))
+  }, [activeDocumentId, isDesktop, persistDocuments])
+
+  const activateDocument = (id: string, select = true) => {
+    if (isDesktop) setDesktopTabIds((ids) => ids.includes(id) ? ids : [...ids, id])
+    if (!select) return
+    setActiveDocumentId(id)
+    setView('reader')
+  }
+
   const openDocument = async (doc: DocumentRecord, options?: { preserveBackStack?: boolean }) => {
+    const navigation = ++desktopNavigation.current
     if (!options?.preserveBackStack) {
       setReaderBackStack([])
     }
     let openedDocument = doc
     if (doc.payloadLoaded === false) {
-      setView('loading')
+      if (!isDesktop) setView('loading')
       try {
         if (isDesktop && doc.archiveStorageId && doc.extractedPath) {
           const bytes = await desktopPlatform.readDocument({ path: doc.extractedPath, fileName: doc.fileName, size: doc.fileSize, source: 'picker' })
@@ -244,7 +295,7 @@ function App() {
             contentRevision: stableDocumentId(doc.fileName, decoded.content),
           }
           setDocuments((items) => items.map((item) => item.id === doc.id ? openedDocument : item))
-        } else if (isDesktop && doc.sourceUri && /^[a-zA-Z]:[\\/]/.test(doc.sourceUri)) {
+        } else if (isDesktop && doc.sourceUri && /^(?:[a-zA-Z]:[\\/]|\\\\)/.test(doc.sourceUri)) {
           const request = await desktopPlatform.prepareDocument(doc.sourceUri, 'picker')
           const bytes = await desktopPlatform.readDocument(request)
           const decoded = await decodeDocumentBytes(bytes)
@@ -284,7 +335,8 @@ function App() {
           openedDocument = await loadStoredDocument(doc.id) ?? doc
         }
       } catch {
-        showError('FILE_NOT_FOUND', '文档正文不存在或已被系统清理。')
+        if (isDesktop) showToast(`无法打开 ${doc.fileName}，文件已移动或暂时不可用`, 'warning')
+        else showError('FILE_NOT_FOUND', '文档正文不存在或已被系统清理。')
         return
       }
     }
@@ -292,8 +344,7 @@ function App() {
     persistDocuments((items) =>
       upsertDocument(items, { ...openedDocument, lastOpenedAt: openedAt }),
     )
-    setActiveDocumentId(openedDocument.id)
-    setView('reader')
+    if (!isDesktop || navigation === desktopNavigation.current) activateDocument(openedDocument.id)
     if (openedDocument.packageId) {
       void documentRepository.getPackage(openedDocument.packageId).then((item) => {
         if (!item) return
@@ -328,10 +379,7 @@ function App() {
       void documentRepository.saveSearchText(doc.id, `${doc.fileName}\n${doc.content}`).catch(() => undefined)
     }
     persistDocuments((items) => upsertDocument(items, doc))
-    if (openAfterImport) {
-      setActiveDocumentId(doc.id)
-      setView('reader')
-    }
+    if (openAfterImport) activateDocument(doc.id)
   }
 
   const checkFileSizeAndConfirm = async (size: number): Promise<'open' | 'source' | 'cancel'> => {
@@ -408,18 +456,15 @@ function App() {
 
   const importDesktopRequest = async (request: DesktopOpenRequest, openAfterImport = true, silent = false) => {
     const startedAt = startPerformanceSpan()
+    const navigation = ++desktopNavigation.current
+    const select = (id: string) => activateDocument(id, openAfterImport && navigation === desktopNavigation.current)
     if (openAfterImport && request.size >= FILE_SIZE_DANGER) {
-      setView('loading')
       const action = await checkFileSizeAndConfirm(request.size)
-      if (action === 'cancel') {
-        setView('home')
-        return
-      }
+      if (action === 'cancel') return
     } else if (openAfterImport && request.size >= FILE_SIZE_WARNING) {
       showToast(`文件较大（${formatBytes(request.size)}），渲染可能较慢`, 'warning')
     }
 
-    if (openAfterImport) setView('loading')
     const extension = getExtension(request.fileName)
     if (extension === 'rar') {
       showError('UNSUPPORTED_TYPE', '请转换为 ZIP')
@@ -428,7 +473,7 @@ function App() {
     if (extension === 'zip') {
       try {
         const imported = await desktopPlatform.importZipArchive(request.path)
-        await importArchiveDocuments({
+        const entryId = await importArchiveDocuments({
           hasFile: true,
           isArchive: true,
           fileName: imported.fileName || request.fileName,
@@ -445,6 +490,7 @@ function App() {
             sourceUri: request.path,
           })),
         })
+        if (entryId) select(entryId)
       } catch (error) {
         showError('ARCHIVE_FAILED', error instanceof Error ? error.message : '压缩包内容处理失败，请确认文件未损坏。')
       }
@@ -453,7 +499,7 @@ function App() {
     try {
       const bytes = await desktopPlatform.readDocument(request)
       const sourceType = request.source === 'picker' ? 'Windows 文件选择器' : 'Windows 资源管理器'
-      await processBytes(
+      const imported = await processBytes(
         bytes,
         request.fileName,
         sourceType,
@@ -461,16 +507,17 @@ function App() {
         request.size,
         startedAt,
         (content) => desktopPlatform.loadMarkdownResources(request.path, content),
-        { recordId: desktopDocumentId(request.path), openAfterImport, silent },
+        { recordId: desktopDocumentId(request.path), openAfterImport: false, silent },
       )
-      if (settings.desktopRecentDocuments) void desktopPlatform.addRecentDocument(request.path).catch(() => undefined)
+      select(imported.id)
+      if (settingsRef.current.desktopRecentDocuments) void desktopPlatform.addRecentDocument(request.path).catch(() => undefined)
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Windows 文件读取失败'
       showError('UNKNOWN', message)
     }
   }
 
-  const importArchiveDocuments = async (result: ExternalFileResult) => {
+  const importArchiveDocuments = async (result: ExternalFileResult): Promise<string | undefined> => {
     const archiveDocuments = result.documents ?? []
     if (archiveDocuments.length === 0) {
       showError('NO_VIEWABLE_FILE', '压缩包中没有 Markdown 或 HTML 文件。')
@@ -589,9 +636,9 @@ function App() {
       order,
       isFavorite: item.isFavorite,
     })))
-    setActiveDocumentId(records[0].id)
-    setView('reader')
+    if (!isDesktop) activateDocument(records[0].id)
     showToast(`已从压缩包导入 ${records.length} 个可查看文件`, 'success')
+    return records[0].id
   }
 
   const importExternalResult = async (result: ExternalFileResult, fromQueue = false): Promise<boolean> => {
@@ -772,7 +819,18 @@ function App() {
     void (async () => {
       try {
         const label = await desktopPlatform.currentWindowLabel()
-        if (disposed || label === 'main') return
+        if (disposed) return
+        if (label === 'main') {
+          setPrimaryDesktopWindow(true)
+          if (settingsRef.current.desktopRestoreTabs) {
+            const session = loadDesktopTabs()
+            const candidates = session.ids.filter((id) => documentsRef.current.some((doc) => doc.id === id))
+            setDesktopTabIds(candidates)
+            const first = documentsRef.current.find((doc) => doc.id === (candidates.includes(session.active) ? session.active : candidates[0]))
+            if (first) await openDocument(first)
+          }
+          return
+        }
         const recorded = await desktopPlatform.currentWindowDocument()
         if (disposed || recorded === '') return
         const path = recorded || desktopPlatform.bootDocumentPath()
@@ -860,8 +918,8 @@ function App() {
   const openFilePicker = async () => {
     if (isDesktop) {
       try {
-        const request = await desktopPlatform.pickDocument()
-        if (request) await importDesktopRequest(request)
+        const requests = await desktopPlatform.pickDocuments()
+        for (const request of requests) await importDesktopRequest(request, true, requests.length > 1)
       } catch (error) {
         showError('UNKNOWN', error instanceof Error ? error.message : 'Windows 文件选择失败')
       }
@@ -879,6 +937,27 @@ function App() {
       const message = error instanceof Error ? error.message : '文件选择失败'
       if (/cancel/i.test(message)) setView('home')
       else showError('UNKNOWN', message)
+    }
+  }
+
+  const selectDesktopTab = (item: DocumentRecord) => {
+    setPendingSearch(null)
+    setLinkNavigationHeading(null)
+    void openDocument(item)
+  }
+
+  const closeDesktopTab = (id: string) => {
+    const index = desktopTabIds.indexOf(id)
+    const remaining = desktopTabs.filter((item) => item.id !== id)
+    setDesktopTabIds(remaining.map((item) => item.id))
+    desktopReaderUi.delete(id)
+    if (id !== activeDocumentId) return
+    ++desktopNavigation.current
+    const neighbor = remaining[index] ?? remaining[index - 1]
+    if (neighbor) selectDesktopTab(neighbor)
+    else {
+      setActiveDocumentId('')
+      setView('home')
     }
   }
 
@@ -1032,16 +1111,18 @@ function App() {
 
   const openDirectoryDocument = async (
     path: string,
-    options?: { fromDocumentLink?: boolean; headingId?: string },
+    options?: { fromDocumentLink?: boolean; headingId?: string; query?: string },
   ) => {
     try {
       if (options?.fromDocumentLink) {
         if (activeDocumentId) setReaderBackStack((stack) => [...stack, activeDocumentId])
-        if (options.headingId) setLinkNavigationHeadingId(options.headingId)
       } else {
         setReaderBackStack([])
       }
       const request = await desktopPlatform.prepareDocument(path, 'picker')
+      const documentId = desktopDocumentId(request.path)
+      if (options?.headingId) setLinkNavigationHeading({ documentId, headingId: options.headingId })
+      if (options?.query) setPendingSearch({ documentId, query: options.query })
       setDirectoryBrowser(null)
       await importDesktopRequest(request)
     } catch (error) {
@@ -1073,21 +1154,21 @@ function App() {
     }
   }
 
-  const refreshDesktopDocument = async (documentId: string, trigger: 'auto' | 'manual' = 'auto') => {
+  const refreshDesktopDocument = async (documentId: string, trigger: 'auto' | 'watch' | 'manual' = 'auto') => {
     if (desktopRefreshInFlightRef.current.has(documentId)) {
       const pending = desktopRefreshPendingRef.current.get(documentId)
-      if (trigger === 'manual' || !pending) desktopRefreshPendingRef.current.set(documentId, trigger)
+      if (trigger === 'manual' || !pending || (trigger === 'watch' && pending === 'auto')) desktopRefreshPendingRef.current.set(documentId, trigger)
       return false
     }
     desktopRefreshInFlightRef.current.add(documentId)
-    let nextTrigger: 'auto' | 'manual' = trigger
+    let nextTrigger = trigger
     let refreshed = false
     try {
       do {
         desktopRefreshPendingRef.current.delete(documentId)
         const current = documentsRef.current.find((item) => item.id === documentId)
         if (!current?.sourceUri) return false
-        if (nextTrigger !== 'manual') {
+        if (nextTrigger === 'auto') {
           try {
             const revision = await desktopPlatform.getDocumentRevision(current.sourceUri)
             const fingerprint = `${revision.modifiedAtNanos}:${revision.size}`
@@ -1095,7 +1176,6 @@ function App() {
               if (!desktopRefreshPendingRef.current.has(documentId)) return false
               continue
             }
-            desktopRevisionRef.current.set(documentId, fingerprint)
           } catch {
             // Fall through when the file is mid-save and the revision cannot be read yet.
           }
@@ -1103,6 +1183,8 @@ function App() {
         try {
           const request = await desktopPlatform.prepareDocument(current.sourceUri, 'picker')
           const bytes = await desktopPlatform.readStableDocument(request)
+          const revision = await desktopPlatform.getDocumentRevision(current.sourceUri).catch(() => undefined)
+          if (revision) desktopRevisionRef.current.set(documentId, `${revision.modifiedAtNanos}:${revision.size}`)
           const decoded = await decodeDocumentBytes(bytes)
           let resources: Record<string, string> = {}
           if (current.fileType === 'markdown') {
@@ -1131,9 +1213,14 @@ function App() {
             } : item))
             refreshed = true
           }
-          if (current.fileType === 'markdown') {
+          if (changed && current.fileType === 'markdown') {
             void desktopPlatform.resolveMarkdownResourcePaths(request.path, decoded.content)
-              .then((resourcePaths) => desktopPlatform.watchDocument(documentId, request.path, resourcePaths))
+              .then((resourcePaths) => {
+                const watch = desktopWatchRef.current
+                if (watch?.documentId === documentId) {
+                  return desktopPlatform.watchDocument(watch.watchId, request.path, resourcePaths)
+                }
+              })
               .catch(() => undefined)
           }
           if (nextTrigger === 'manual') {
@@ -1174,16 +1261,24 @@ function App() {
     { id: 'document.bookmark', title: '添加章节书签', shortcut: 'Ctrl+B', enabled: () => view === 'reader' && activeDocument?.fileType === 'markdown', run: () => dispatchReaderCommand('bookmark') },
     { id: 'document.highlight', title: '高亮所选文字', shortcut: 'Ctrl+Shift+H', enabled: () => view === 'reader' && activeDocument?.fileType === 'markdown', run: () => dispatchReaderCommand('highlight') },
     { id: 'document.export', title: '导出当前文档', shortcut: 'Ctrl+Shift+E', enabled: () => view === 'reader', run: () => dispatchReaderCommand('export') },
-    { id: 'reader.theme', title: '切换阅读主题', shortcut: 'Ctrl+Shift+T', run: () => setSettings({ ...settings, themeMode: nextThemePreference(settings.themeMode) }) },
+    { id: 'reader.theme', title: '切换阅读主题', shortcut: 'Ctrl+Shift+T', run: () => setSettings({ ...settings, themeMode: nextThemePreference(settings.themeMode, true) }) },
     { id: 'reader.font-increase', title: '增大字号', shortcut: 'Ctrl+=', enabled: () => view === 'reader', run: () => dispatchReaderCommand('font-increase') },
     { id: 'reader.font-decrease', title: '减小字号', shortcut: 'Ctrl+-', enabled: () => view === 'reader', run: () => dispatchReaderCommand('font-decrease') },
     { id: 'reader.font-reset', title: '恢复默认字号', shortcut: 'Ctrl+0', enabled: () => view === 'reader', run: () => dispatchReaderCommand('font-reset') },
-    { id: 'document.close', title: '关闭当前阅读页', shortcut: 'Ctrl+W', enabled: () => view === 'reader', run: () => setView('home') },
+    { id: 'document.close', title: '关闭当前标签', shortcut: 'Ctrl+W', enabled: () => desktopTabIds.includes(activeDocumentId), run: () => closeDesktopTab(activeDocumentId) },
   ]
 
   useEffect(() => {
     if (!isDesktop) return undefined
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.ctrlKey && !event.altKey && event.key === 'Tab' && desktopTabs.length) {
+        event.preventDefault()
+        const index = desktopTabs.findIndex((item) => item.id === activeDocumentId)
+        const direction = event.shiftKey ? -1 : 1
+        const next = index < 0 ? (event.shiftKey ? desktopTabs.length - 1 : 0) : (index + direction + desktopTabs.length) % desktopTabs.length
+        selectDesktopTab(desktopTabs[next])
+        return
+      }
       if (event.ctrlKey && event.shiftKey && event.key.toLocaleLowerCase() === 'p') {
         event.preventDefault()
         setCommandPaletteOpen(true)
@@ -1216,14 +1311,9 @@ function App() {
       try {
         const classified = await desktopPlatform.classifyDropPaths(paths)
         if (disposed) return
-        const dropped = splitDroppedDocuments(classified.files, hasOpenDesktopDocumentRef.current)
-        if (dropped.current) await importDesktopRequest(dropped.current)
-        for (const file of dropped.extra) {
-          try {
-            await desktopPlatform.openInNewWindow(file.path)
-          } catch (error) {
-            showToast(error instanceof Error ? error.message : `无法在新窗口打开 ${file.fileName}`, 'warning')
-          }
+        for (const file of classified.files) {
+          if (disposed) break
+          await importDesktopRequest(file, true, classified.files.length > 1)
         }
         if (classified.directories.length > 0) showToast('请先打开目录内的文档，再从左侧固定该目录', 'warning')
         if (classified.message) showToast(classified.message, 'warning')
@@ -1261,17 +1351,18 @@ function App() {
     if (!isDesktop || view !== 'reader' || !activeDocument?.sourceUri || activeDocument.archiveStorageId) return undefined
     const documentId = activeDocument.id
     const documentPath = activeDocument.sourceUri
+    const watchId = crypto.randomUUID()
+    desktopWatchRef.current = { documentId, watchId }
     const refreshTimers = desktopRefreshTimersRef.current
     let disposed = false
     let remove: (() => void) | undefined
-    let revisionFingerprint: string | null = null
     let revisionCheckRunning = false
-    const scheduleRefresh = (delay = 350) => {
+    const scheduleRefresh = (trigger: 'auto' | 'watch', delay: number) => {
       const existing = refreshTimers.get(documentId)
       if (existing) window.clearTimeout(existing)
       const timer = window.setTimeout(() => {
         refreshTimers.delete(documentId)
-        if (!disposed) void refreshDesktopDocument(documentId)
+        if (!disposed) void refreshDesktopDocument(documentId, trigger)
       }, delay)
       refreshTimers.set(documentId, timer)
     }
@@ -1282,9 +1373,9 @@ function App() {
         const revision = await desktopPlatform.getDocumentRevision(documentPath)
         if (disposed) return
         const nextFingerprint = `${revision.modifiedAtNanos}:${revision.size}`
-        if (!desktopRevisionRef.current.has(documentId)) desktopRevisionRef.current.set(documentId, nextFingerprint)
-        if (revisionFingerprint !== null && revisionFingerprint !== nextFingerprint) scheduleRefresh(250)
-        revisionFingerprint = nextFingerprint
+        const previous = desktopRevisionRef.current.get(documentId)
+        if (previous === undefined) desktopRevisionRef.current.set(documentId, nextFingerprint)
+        else if (previous !== nextFingerprint && !refreshTimers.has(documentId)) scheduleRefresh('auto', 250)
       } catch {
         // Atomic-save editors can briefly remove the destination file. The native
         // watcher still schedules a retry, and the next poll observes recreation.
@@ -1293,7 +1384,7 @@ function App() {
       }
     }
     void desktopPlatform.listenForFileChanges((change) => {
-      if (change.documentId === documentId) scheduleRefresh()
+      if (change.documentId === watchId) scheduleRefresh('watch', 350)
     }).then((unlisten) => {
       if (disposed) unlisten()
       else remove = unlisten
@@ -1302,13 +1393,14 @@ function App() {
     void desktopPlatform.resolveMarkdownResourcePaths(documentPath, activeDocument.content)
       .then(async (resources) => {
         if (disposed) return
-        await desktopPlatform.watchDocument(documentId, documentPath, resources)
-        if (disposed) await desktopPlatform.unwatchDocument(documentId)
+        await desktopPlatform.watchDocument(watchId, documentPath, resources)
+        if (disposed) await desktopPlatform.unwatchDocument(watchId)
       })
       .catch(() => undefined)
     const pollTimer = window.setInterval(() => { void checkRevision() }, 1_000)
     return () => {
       disposed = true
+      if (desktopWatchRef.current?.watchId === watchId) desktopWatchRef.current = null
       remove?.()
       window.clearInterval(pollTimer)
       const pending = refreshTimers.get(documentId)
@@ -1316,7 +1408,7 @@ function App() {
         window.clearTimeout(pending)
         refreshTimers.delete(documentId)
       }
-      void desktopPlatform.unwatchDocument(documentId)
+      void desktopPlatform.unwatchDocument(watchId)
     }
   // Content changes must not recreate the watcher: an async cleanup could remove
   // the replacement watcher and stop all later refreshes.
@@ -1337,13 +1429,23 @@ function App() {
       />}
 
       <main className="app-main">
+        {isDesktop && desktopTabs.length > 0 && <DesktopTabs
+          tabs={desktopTabs}
+          active={view === 'reader' ? activeDocumentId : ''}
+          onSelect={selectDesktopTab}
+          onClose={closeDesktopTab}
+          onOpen={() => { void openFilePicker() }}
+        />}
         {view === 'home' && (
           <HomePage
+            desktop={isDesktop}
+            pinnedDirectories={pinnedDirectories}
+            onBrowseDirectory={(directory) => { void browsePinnedDirectory(directory) }}
             activeTab={activeTab}
             documents={documents}
             onTabChange={setActiveTab}
             onOpenFile={(document) => {
-              setPendingSearchQuery(null)
+              setPendingSearch(null)
               void openDocument(document)
             }}
             onPickFile={() => { void openFilePicker() }}
@@ -1391,17 +1493,19 @@ function App() {
               return { library, pinned }
             }}
             onOpenSearchResult={(hit, query) => {
-              setPendingSearchQuery(query)
               if (hit.kind === 'library') {
                 const doc = documents.find((item) => item.id === hit.documentId)
-                if (doc) void openDocument(doc)
+                if (doc) {
+                  setPendingSearch({ documentId: doc.id, query })
+                  void openDocument(doc)
+                }
                 return
               }
               const root = pinnedDirectories.find((item) => item.id === hit.hit.workspaceId)
               if (!root) return
               const separator = root.path.includes('\\') ? '\\' : '/'
               const relative = hit.hit.relativePath.replace(/^[\\/]/, '').replace(/[\\/]/g, separator)
-              void openDirectoryDocument(`${root.path.replace(/[\\/]+$/, '')}${separator}${relative}`)
+              void openDirectoryDocument(`${root.path.replace(/[\\/]+$/, '')}${separator}${relative}`, { query })
             }}
             onToggleFavorite={(doc) =>
               {
@@ -1422,6 +1526,8 @@ function App() {
 
         {view === 'reader' && activeDocument && (
           <ReaderPage
+            key={isDesktop ? activeDocument.id : undefined}
+            desktopUi={isDesktop ? desktopReaderUi : undefined}
             document={activeDocument}
             packageDocuments={activeDocument.packageId
               ? documents.filter((item) => item.packageId === activeDocument.packageId)
@@ -1439,15 +1545,15 @@ function App() {
               if (options.fromDocumentLink && activeDocumentId) {
                 setReaderBackStack((stack) => [...stack, activeDocumentId])
               }
-              if (options.headingId) setLinkNavigationHeadingId(options.headingId)
+              if (options.headingId) setLinkNavigationHeading({ documentId: item.id, headingId: options.headingId })
               void openDocument(item, { preserveBackStack: true })
             }}
             onOpenDesktopDocument={(path, options) => { void openDirectoryDocument(path, options) }}
             onOpenDesktopDocumentInNewWindow={(path) => { void openDirectoryInNewWindow(path) }}
             onOpenFileInNewWindow={() => { void openFileInNewWindow() }}
-            linkNavigationHeadingId={linkNavigationHeadingId}
-            onConsumeLinkNavigationHeading={() => setLinkNavigationHeadingId(null)}
-            pendingSearchQuery={pendingSearchQuery}
+            linkNavigationHeadingId={linkNavigationHeading?.documentId === activeDocument.id ? linkNavigationHeading.headingId : null}
+            onConsumeLinkNavigationHeading={() => setLinkNavigationHeading(null)}
+            pendingSearchQuery={pendingSearch?.documentId === activeDocument.id ? pendingSearch.query : null}
             annotationRepository={documentRepository}
             directoryListing={currentDirectory}
             directorySortMode={directorySortMode}
@@ -1464,6 +1570,8 @@ function App() {
             <SettingsPage
               settings={settings}
               resolvedTheme={resolvedTheme}
+              displayTheme={displayTheme}
+              onReturnToReader={isDesktop && desktopTabs.some((item) => item.id === activeDocumentId) ? () => setView('reader') : undefined}
               onSetSettings={setSettings}
               searchIndexBytes={searchIndexBytes}
               onRebuildSearchIndex={() => {
@@ -1499,7 +1607,7 @@ function App() {
 
       <BottomNav
         currentView={view}
-        hasReader={Boolean(activeDocument)}
+        hasReader={isDesktop ? desktopTabs.some((item) => item.id === activeDocumentId) : Boolean(activeDocument)}
         pinnedDirectories={pinnedDirectories}
         activeDirectoryPath={directoryBrowser?.path}
         onBrowseDirectory={(directory) => { void browsePinnedDirectory(directory) }}
@@ -1509,7 +1617,7 @@ function App() {
           if (directoryBrowser?.path === directory.path) setDirectoryBrowser(null)
         }}
         onNavigate={(nextView) => {
-          if (nextView === 'reader' && !activeDocument) return
+          if (nextView === 'reader' && (!activeDocument || (isDesktop && !desktopTabIds.includes(activeDocument.id)))) return
           if (nextView === 'loading') return
           setView(nextView)
         }}
