@@ -148,3 +148,76 @@ button:focus-visible {
   --code-bg: #111;
   --code-text: #fff;
 }
+
+/* Built-in reading palettes inspired by AutumnMark. */
+[data-theme='pine-ink'] {
+  color-scheme: light;
+  --surface: #f4f1e7;
+  --surface-muted: #eae8dc;
+  --reader-surface: #faf7ef;
+  --control: #e7ece2;
+  --control-pressed: #dce6d9;
+  --border: #c1cbbe;
+  --text: #303c35;
+  --text-strong: #1f3e32;
+  --text-muted: #53655c;
+  --accent: #396953;
+  --accent-soft: #e3eee5;
+  --reader-heading-secondary: #644e29;
+  --reader-table-header: #e3eee5;
+  --code-bg: #21352b;
+  --code-text: #e4eedf;
+  --syntax-keyword: #d9b9e1;
+  --syntax-string: #bed69c;
+  --syntax-comment: #9fb7a9;
+}
+
+[data-theme='rose-pine-dawn'] {
+  color-scheme: light;
+  --surface: #faf4ed;
+  --surface-muted: #f2e9e1;
+  --reader-surface: #fffaf3;
+  --control: #f1e9ef;
+  --control-pressed: #e9dae8;
+  --border: #d5c7d1;
+  --text: #493f59;
+  --text-strong: #372e49;
+  --text-muted: #685e7a;
+  --accent: #6d5087;
+  --accent-soft: #f1e7f5;
+  --reader-heading-secondary: #8b4d65;
+  --reader-table-header: #f0e8f5;
+  --code-bg: #38314a;
+  --code-text: #f4e8fb;
+  --syntax-keyword: #e6b6d0;
+  --syntax-string: #efcda8;
+  --syntax-comment: #c3b3ce;
+  --syntax-title: #bce0f0;
+}
+
+[data-theme='tokyo-night-storm'] {
+  color-scheme: dark;
+  --surface: #24283b;
+  --surface-muted: #292e42;
+  --reader-surface: #24283b;
+  --control: #30374d;
+  --control-pressed: #394461;
+  --border: #495472;
+  --text: #c0caf5;
+  --text-strong: #e1e8ff;
+  --text-muted: #a9b5d9;
+  --accent: #9db9fa;
+  --accent-soft: #333e61;
+  --reader-heading-secondary: #c8acf9;
+  --reader-table-header: #323b57;
+  --success-bg: #253b36;
+  --success-text: #b9e5ab;
+  --warning-bg: #3b3046;
+  --warning-text: #efd59c;
+  --code-bg: #1c2032;
+  --code-text: #c0caf5;
+  --syntax-keyword: #bb9af7;
+  --syntax-string: #9ece6a;
+  --syntax-comment: #9ca9cf;
+  --syntax-title: #7dcfff;
+}

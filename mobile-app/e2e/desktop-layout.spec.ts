@@ -23,7 +23,7 @@ test('桌面端使用单文件阅读、章节/当前目录导航和点击定位�
   const navigationBox = await page.locator('.bottom-nav').boundingBox()
   expect(navigationBox).not.toBeNull()
   expect(navigationBox?.x).toBe(0)
-  expect(navigationBox?.width).toBe(92)
+  expect(navigationBox?.width).toBe(62)
   expect(navigationBox?.height).toBe(900)
 
   const directory = page.locator('.desktop-toc')
@@ -38,7 +38,7 @@ test('桌面端使用单文件阅读、章节/当前目录导航和点击定位�
   await expect(directory.getByRole('button', { name: '第一章' })).toBeVisible()
   const documentPaneBox = await page.locator('.reader-document-pane').boundingBox()
   expect(documentPaneBox).not.toBeNull()
-  expect(documentPaneBox?.x).toBeGreaterThanOrEqual(384)
+  expect(documentPaneBox?.x).toBeGreaterThanOrEqual(354)
   expect(documentPaneBox?.width).toBeGreaterThan(900)
 
   await currentDirectoryTab.click()
@@ -51,6 +51,10 @@ test('桌面端使用单文件阅读、章节/当前目录导航和点击定位�
   await page.getByRole('button', { name: '目录', exact: true }).click()
   await expect(directory).toBeVisible()
   await expect(page.locator('.desktop-tab-bar')).toHaveCount(0)
+  const toolbar = page.locator('.reader-header')
+  await expect(toolbar).toHaveCSS('height', '40px')
+  await expect(toolbar.locator('.reader-title')).toBeHidden()
+  await expect(toolbar.getByRole('button')).toHaveCount(4)
 
   const fileMenuButton = page.getByRole('button', { name: '文件操作', exact: true })
   const fileMenuButtonBox = await fileMenuButton.boundingBox()

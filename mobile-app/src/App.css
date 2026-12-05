@@ -665,7 +665,7 @@
 
 .reader-content h2 {
   margin: 32px 0 16px;
-  color: var(--text-strong);
+  color: var(--reader-heading-secondary, var(--text-strong));
   font-size: 1.42em;
   line-height: 1.22;
   font-weight: 750;
@@ -937,7 +937,7 @@
 
 .markdown-table-wrap th {
   color: var(--text-strong);
-  background: var(--surface-muted);
+  background: var(--reader-table-header, var(--surface-muted));
   font-weight: 700;
   border-bottom-width: 2px;
 }
@@ -1057,6 +1057,33 @@
   display: block;
 }
 
+.mermaid-actions {
+  display: none;
+}
+
+html[data-runtime='desktop'] .mermaid-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 6px;
+}
+
+.mermaid-actions button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 9px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 12px;
+}
+
+.mermaid-actions button:hover {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
 html[data-runtime='desktop'] .mermaid-svg {
   cursor: zoom-in;
 }
@@ -1094,6 +1121,7 @@ html[data-runtime='desktop'] .mermaid-svg {
 .mermaid-zoom-actions {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
 }
 
@@ -1143,6 +1171,7 @@ html[data-runtime='desktop'] .mermaid-svg {
   background: var(--surface-muted);
   overflow: hidden;
   display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
   cursor: grab;
   touch-action: none;
@@ -1627,8 +1656,31 @@ mark.annotation-highlight.annotation-blue {
   gap: 5px;
 }
 
-.selection-actions button:hover {
+.selection-actions button:hover,
+.selection-actions button:focus-visible {
   background: var(--surface-soft);
+}
+
+.selection-copy {
+  position: relative;
+}
+
+#selection-copy-formats {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  min-width: 126px;
+  display: grid;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.2);
+}
+
+#selection-copy-formats button {
+  width: 100%;
+  text-align: left;
 }
 
 .annotation-list {
@@ -1989,20 +2041,20 @@ mark.annotation-highlight.annotation-blue {
 
 .hljs-comment,
 .hljs-quote {
-  color: #6b8a7e;
+  color: var(--syntax-comment, #93a99f);
   font-style: italic;
 }
 
 .hljs-keyword,
 .hljs-selector-tag,
 .hljs-meta {
-  color: #c792ea;
+  color: var(--syntax-keyword, #c792ea);
 }
 
 .hljs-string,
 .hljs-attr,
 .hljs-template-tag {
-  color: #c3e88d;
+  color: var(--syntax-string, #c3e88d);
 }
 
 .hljs-number,
@@ -2018,7 +2070,7 @@ mark.annotation-highlight.annotation-blue {
 
 .hljs-title,
 .hljs-section {
-  color: #82aaff;
+  color: var(--syntax-title, #82aaff);
   font-weight: 700;
 }
 
@@ -2563,8 +2615,15 @@ mark.search-hit.active {
   }
 }
 
+html[data-runtime='desktop'] {
+  --windows-nav-width: 62px;
+  --windows-reader-bar-height: 40px;
+  --windows-tab-height: 44px;
+}
+
 @media (min-width: 720px) {
   html[data-runtime='desktop'] .app-shell {
+    --windows-reader-top: calc(var(--windows-reader-bar-height) + var(--windows-reader-tabs-offset, 0px));
     max-width: none;
     margin: 0;
     border-inline: 0;
@@ -2580,7 +2639,7 @@ mark.search-hit.active {
 
   html[data-runtime='desktop'] .app-main {
     min-height: 100svh;
-    margin-left: 92px;
+    margin-left: var(--windows-nav-width);
     padding-bottom: 0;
   }
 
@@ -2596,15 +2655,22 @@ mark.search-hit.active {
   html[data-runtime='desktop'] .page-reader {
     min-height: 100svh;
     height: 100svh;
-    padding-top: 64px;
+    padding-top: var(--windows-reader-top);
   }
 
   html[data-runtime='desktop'] .reader-header {
-    left: 92px;
-    width: calc(100% - 92px);
-    min-height: 64px;
-    padding: 0 24px 0 18px;
+    left: var(--windows-nav-width);
+    top: var(--windows-reader-tabs-offset, 0px);
+    width: calc(100% - var(--windows-nav-width));
+    height: var(--windows-reader-bar-height);
+    min-height: var(--windows-reader-bar-height);
+    padding: 0 16px 0 10px;
     transform: none;
+  }
+
+  html[data-runtime='desktop'] .reader-header > .icon-button {
+    width: 34px;
+    height: 34px;
   }
 
   html[data-runtime='desktop'] .document-markdown .reader-header {
@@ -2614,8 +2680,8 @@ mark.search-hit.active {
     -webkit-backdrop-filter: blur(18px) saturate(135%);
   }
 
-  html[data-runtime='desktop'] .reader-title h1 {
-    font-size: 16px;
+  html[data-runtime='desktop'] .reader-title {
+    display: none;
   }
 
   html[data-runtime='desktop'] .reader-actions {
@@ -2623,7 +2689,7 @@ mark.search-hit.active {
   }
 
   html[data-runtime='desktop'] .desktop-toolbar-button {
-    min-height: 36px;
+    min-height: 32px;
     padding: 0 12px;
     border: 1px solid transparent;
     border-radius: 8px;
@@ -2646,16 +2712,16 @@ mark.search-hit.active {
   html[data-runtime='desktop'] .search-panel {
     right: 24px;
     left: auto;
-    top: 70px;
-    width: min(440px, calc(100vw - 140px));
+    top: calc(var(--windows-reader-top) + 6px);
+    width: min(440px, calc(100vw - var(--windows-nav-width) - 48px));
     transform: none;
   }
 
   html[data-runtime='desktop'] .desktop-toc {
     position: fixed;
-    top: 64px;
+    top: var(--windows-reader-top);
     bottom: 0;
-    left: 92px;
+    left: var(--windows-nav-width);
     z-index: 4;
     width: 292px;
     border-right: 1px solid var(--border);
@@ -2753,8 +2819,8 @@ mark.search-hit.active {
   }
 
   html[data-runtime='desktop'] .html-frame.isolated {
-    height: calc(100svh - 152px);
-    min-height: calc(100svh - 152px);
+    height: calc(100svh - var(--windows-reader-top) - 88px);
+    min-height: calc(100svh - var(--windows-reader-top) - 88px);
     max-height: none;
   }
 
@@ -2768,11 +2834,11 @@ mark.search-hit.active {
     right: auto;
     bottom: 0;
     left: 0;
-    width: 92px;
+    width: var(--windows-nav-width);
     height: 100svh;
     max-width: none;
     margin: 0;
-    padding: 14px 9px;
+    padding: 14px 5px;
     border-top: 0;
     border-right: 1px solid var(--border);
     grid-template-columns: 1fr;
@@ -2786,9 +2852,15 @@ mark.search-hit.active {
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 7px;
-    font-size: 14px;
+    gap: 4px;
+    font-size: 12px;
     font-weight: 750;
+  }
+
+  html[data-runtime='desktop'] .desktop-nav-brand svg {
+    width: 17px;
+    height: 17px;
+    flex: none;
   }
 
   html[data-runtime='desktop'] .bottom-nav button {
@@ -3327,7 +3399,7 @@ html[data-runtime='desktop'] .bottom-nav .pinned-directory-item > button:first-c
 }
 
 html[data-runtime='desktop'] .pinned-directory-item > button:first-child span {
-  width: 66px;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -3357,8 +3429,8 @@ html[data-runtime='desktop'] .directory-browser-popover {
   z-index: 120;
   top: 12px;
   bottom: 12px;
-  left: 104px;
-  width: min(340px, calc(100vw - 128px));
+  left: calc(var(--windows-nav-width) + 12px);
+  width: min(340px, calc(100vw - var(--windows-nav-width) - 36px));
   border: 1px solid var(--border);
   border-radius: 12px;
   background: var(--surface);

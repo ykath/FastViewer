@@ -9,18 +9,8 @@ use winreg::{enums::HKEY_CURRENT_USER, RegKey};
 
 use crate::validate_open_path;
 
+#[cfg(windows)]
 const HTML_PROG_ID: &str = "LightPage.HTML";
-
-#[tauri::command]
-pub fn set_html_open_with(enabled: bool) -> Result<bool, String> {
-    set_html_open_with_impl(enabled)?;
-    Ok(enabled)
-}
-
-#[tauri::command]
-pub fn get_html_open_with() -> Result<bool, String> {
-    get_html_open_with_impl()
-}
 
 #[tauri::command]
 pub fn add_recent_document(path: String) -> Result<(), String> {
@@ -29,80 +19,39 @@ pub fn add_recent_document(path: String) -> Result<(), String> {
 }
 
 #[cfg(windows)]
-fn set_html_open_with_impl(enabled: bool) -> Result<(), String> {
-    let current_user = RegKey::predef(HKEY_CURRENT_USER);
-    let classes = current_user
-        .create_subkey("Software\\Classes")
-        .map_err(|error| format!("无法打开当前用户文件关联：{error}"))?
-        .0;
-    if enabled {
-        let executable = std::env::current_exe()
-            .map_err(|error| format!("无法确定 LightPage 程序路径：{error}"))?;
-        let prog_id = classes
-            .create_subkey(HTML_PROG_ID)
-            .map_err(|error| format!("无法注册 HTML 打开方式：{error}"))?
-            .0;
-        prog_id
-            .set_value("", &"LightPage HTML Document")
-            .map_err(|error| format!("无法写入 HTML 打开方式：{error}"))?;
-        let icon = prog_id
-            .create_subkey("DefaultIcon")
-            .map_err(|error| format!("无法注册 HTML 图标：{error}"))?
-            .0;
-        icon.set_value("", &format!("\"{}\",0", executable.display()))
-            .map_err(|error| format!("无法写入 HTML 图标：{error}"))?;
-        let command = prog_id
-            .create_subkey("shell\\open\\command")
-            .map_err(|error| format!("无法注册 HTML 打开命令：{error}"))?
-            .0;
-        command
-            .set_value("", &format!("\"{}\" \"%1\"", executable.display()))
-            .map_err(|error| format!("无法写入 HTML 打开命令：{error}"))?;
-        for extension in [".html", ".htm", ".xhtml"] {
-            let open_with = classes
-                .create_subkey(format!("{extension}\\OpenWithProgids"))
-                .map_err(|error| format!("无法注册 {extension} 打开方式：{error}"))?
-                .0;
-            open_with
-                .set_raw_value(
-                    HTML_PROG_ID,
-                    &winreg::RegValue {
-                        vtype: winreg::enums::RegType::REG_NONE,
-                        bytes: Vec::new(),
-                    },
-                )
-                .map_err(|error| format!("无法写入 {extension} 打开方式：{error}"))?;
-        }
-    } else {
-        for extension in [".html", ".htm", ".xhtml"] {
-            if let Ok(open_with) = classes.open_subkey_with_flags(
-                format!("{extension}\\OpenWithProgids"),
-                winreg::enums::KEY_WRITE,
-            ) {
-                let _ = open_with.delete_value(HTML_PROG_ID);
-            }
-        }
-        let _ = classes.delete_subkey_all(HTML_PROG_ID);
-    }
-    Ok(())
-}
+pub fn remove_legacy_html_open_with() -> std::io::Result<()> {
+    use std::io::ErrorKind::NotFound;
+    use winreg::enums::{KEY_READ, KEY_WRITE};
 
-#[cfg(not(windows))]
-fn set_html_open_with_impl(_enabled: bool) -> Result<(), String> {
-    Err("HTML 打开方式仅在 Windows 上可用".to_string())
+    let current_user = RegKey::predef(HKEY_CURRENT_USER);
+    let classes = match current_user.open_subkey_with_flags("Software\\Classes", KEY_READ | KEY_WRITE) {
+        Ok(key) => key,
+        Err(error) if error.kind() == NotFound => return Ok(()),
+        Err(error) => return Err(error),
+    };
+
+    remove_html_entries(&classes)
 }
 
 #[cfg(windows)]
-fn get_html_open_with_impl() -> Result<bool, String> {
-    let classes = RegKey::predef(HKEY_CURRENT_USER)
-        .open_subkey("Software\\Classes")
-        .map_err(|error| format!("无法读取当前用户文件关联：{error}"))?;
-    Ok(classes.open_subkey(HTML_PROG_ID).is_ok())
-}
+fn remove_html_entries(classes: &RegKey) -> std::io::Result<()> {
+    use std::io::ErrorKind::NotFound;
+    use winreg::enums::KEY_WRITE;
 
-#[cfg(not(windows))]
-fn get_html_open_with_impl() -> Result<bool, String> {
-    Ok(false)
+    for extension in [".html", ".htm", ".xhtml"] {
+        match classes.open_subkey_with_flags(format!("{extension}\\OpenWithProgids"), KEY_WRITE) {
+            Ok(key) => match key.delete_value(HTML_PROG_ID) {
+                Err(error) if error.kind() != NotFound => return Err(error),
+                _ => {}
+            },
+            Err(error) if error.kind() != NotFound => return Err(error),
+            _ => {}
+        }
+    }
+    match classes.delete_subkey_all(HTML_PROG_ID) {
+        Err(error) if error.kind() != NotFound => Err(error),
+        _ => Ok(()),
+    }
 }
 
 #[cfg(windows)]
@@ -120,4 +69,36 @@ fn add_recent_document_impl(path: &Path) -> Result<(), String> {
 #[cfg(not(windows))]
 fn add_recent_document_impl(_path: &Path) -> Result<(), String> {
     Ok(())
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+    use winreg::enums::{KEY_READ, KEY_WRITE};
+
+    #[test]
+    fn removes_only_lightpage_entries_and_can_run_twice() {
+        let root = RegKey::predef(HKEY_CURRENT_USER);
+        let name = format!("Software\\FastViewerHtmlMigrationTest-{}", std::process::id());
+        let (test_key, _) = root.create_subkey(&name).unwrap();
+        let association = ".html\\OpenWithProgids";
+        let (open_with, _) = test_key.create_subkey(association).unwrap();
+        open_with.set_value(HTML_PROG_ID, &"old").unwrap();
+        open_with.set_value("AnotherViewer.HTML", &"keep").unwrap();
+        test_key.create_subkey("LightPage.HTML\\shell\\open\\command").unwrap().0.set_value("", &"old").unwrap();
+        let classes = root.open_subkey_with_flags(&name, KEY_READ | KEY_WRITE).unwrap();
+
+        let first = remove_html_entries(&classes);
+        let second = remove_html_entries(&classes);
+        let lightpage = classes.open_subkey(HTML_PROG_ID);
+        let old_value = open_with.get_value::<String, _>(HTML_PROG_ID);
+        let other = open_with.get_value::<String, _>("AnotherViewer.HTML");
+        root.delete_subkey_all(&name).unwrap();
+
+        first.unwrap();
+        second.unwrap();
+        assert!(lightpage.is_err());
+        assert!(old_value.is_err());
+        assert_eq!(other.unwrap(), "keep");
+    }
 }

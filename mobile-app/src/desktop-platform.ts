@@ -95,7 +95,6 @@ export function createDesktopPlatform(dependencies: DesktopPlatformDependencies 
     dependencies.invoke<DesktopOpenRequest>('prepare_open_request', { path, source })
   const documentFilters = [
     { name: 'Markdown', extensions: ['md', 'markdown', 'mdown'] },
-    { name: 'HTML', extensions: ['html', 'htm', 'xhtml'] },
     { name: 'ZIP 文档包', extensions: ['zip'] },
   ]
 
@@ -118,7 +117,7 @@ export function createDesktopPlatform(dependencies: DesktopPlatformDependencies 
       const selected = await dependencies.openDialog({
         multiple: false,
         directory: false,
-        title: '打开 Markdown 或 HTML 文件',
+        title: '打开 Markdown 文件或 ZIP 文档包',
         filters: documentFilters,
       })
       if (!selected || Array.isArray(selected)) return null
@@ -427,16 +426,6 @@ export function createDesktopPlatform(dependencies: DesktopPlatformDependencies 
       if (!isDesktop() || !path) return false
       await dependencies.revealItemInDir(path)
       return true
-    },
-
-    async getHtmlOpenWith(): Promise<boolean> {
-      if (!isDesktop()) return false
-      return dependencies.invoke<boolean>('get_html_open_with')
-    },
-
-    async setHtmlOpenWith(enabled: boolean): Promise<boolean> {
-      if (!isDesktop()) return false
-      return dependencies.invoke<boolean>('set_html_open_with', { enabled })
     },
 
     async addRecentDocument(path: string): Promise<void> {

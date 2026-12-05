@@ -1,6 +1,6 @@
 import type { DocumentType } from '../document-types'
 import type { HeadingItem } from '../html-processing'
-import type { ThemeMode } from '../reader-settings'
+import type { DiagramStyle, PrintFontSize, PrintStyle, ReaderTheme, ThemeMode } from '../reader-settings'
 
 export function findActiveHeading(
   fileType: DocumentType,
@@ -140,19 +140,18 @@ export async function captureHtmlSourceAsCanvas(srcDoc: string, themeMode: Theme
 }
 
 export async function waitForFrameResources(frameDocument: Document) {
-  await frameDocument.fonts?.ready.catch(() => undefined)
-
   const images = Array.from(frameDocument.images).filter((image) => !image.complete)
   await Promise.race([
-    Promise.all(
-      images.map(
+    Promise.all([
+      frameDocument.fonts?.ready.catch(() => undefined),
+      ...images.map(
         (image) =>
           new Promise<void>((resolve) => {
             image.addEventListener('load', () => resolve(), { once: true })
             image.addEventListener('error', () => resolve(), { once: true })
           }),
       ),
-    ),
+    ]),
     new Promise<void>((resolve) => {
       window.setTimeout(resolve, EXPORT_RESOURCE_WAIT_TIMEOUT_MS)
     }),
@@ -207,39 +206,127 @@ export function nextAnimationFrame(frameWindow: Window) {
 
 export const PRINT_CSS = `<style>@media print{body{margin:0;padding:12mm}table{page-break-inside:avoid}pre{white-space:pre-wrap;word-break:break-all}img{max-width:100%;page-break-inside:avoid}h1,h2,h3,h4,h5,h6{page-break-after:avoid}.reader-header,.reader-toolbar,.search-panel,.reader-status,.sheet-backdrop,[data-reader-control]{display:none!important}.windows-markdown-table table{display:table!important}.windows-markdown-table thead{display:table-header-group!important;position:static!important;clip-path:none!important}.windows-markdown-table tbody{display:table-row-group!important}.windows-markdown-table tr{display:table-row!important}.windows-markdown-table td,.windows-markdown-table th{display:table-cell!important}.windows-markdown-table td::before{display:none!important}}</style>`
 
-export function buildPrintDocument(title: string, bodyHtml: string) {
+const READER_PRINT_CSS = `
+  @page { margin: 12mm; background-color: var(--reader-surface); }
+  :root, body { min-width: 0; min-height: 0; background: var(--reader-surface); color: var(--text); }
+  :root { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  :root[data-print-style='plain'] {
+    color-scheme: light;
+    --reader-surface: #fff;
+    --surface-muted: #f5f6f5;
+    --text: #202622;
+    --text-strong: #111813;
+    --text-muted: #48544d;
+    --border: #d5dbd6;
+    --accent: #17634e;
+    --accent-soft: #eef4f0;
+    --code-bg: #f5f6f5;
+    --code-text: #242924;
+    --syntax-comment: #53635a;
+    --syntax-keyword: #66368a;
+    --syntax-string: #266147;
+    --syntax-title: #245785;
+  }
+  [data-print-style='plain'] :is(.hljs-number, .hljs-literal, .hljs-tag, .hljs-name, .hljs-deletion, .hljs-symbol, .hljs-bullet) { color: #8e3d31; }
+  [data-print-style='plain'] :is(.hljs-type, .hljs-built_in, .hljs-attribute, .hljs-params) { color: #705005; }
+  [data-print-style='plain'] :is(.hljs-variable, .hljs-template-variable, .hljs-regexp, .hljs-link) { color: #145e71; }
+  [data-print-style='plain'] .hljs-addition { color: #266147; }
+  body { margin: 0; padding: 0; }
+  .print-reader, .print-reader .reader-content { width: 100%; max-width: none; height: auto; overflow: visible; margin: 0; padding: 0; }
+  .print-reader .source-view { background: var(--reader-surface); color: var(--text); }
+  .print-reader :is(pre, pre code) { white-space: pre-wrap; overflow-wrap: anywhere; word-break: normal; overflow: visible; }
+  .print-reader :is(h1,h2,h3,h4,h5,h6) { break-after: avoid; }
+  .print-reader :is(.markdown-table-block, .markdown-table-wrap, .table-cell-value, .mermaid-svg) { overflow: visible; }
+  .print-reader .markdown-table-wrap { border: 0; border-radius: 0; box-shadow: none; }
+  .print-reader .markdown-table-wrap::after, .print-reader .windows-markdown-table td::before { display: none; }
+  .print-reader .markdown-table-wrap table {
+    display: table;
+    /* Keep the outside stroke inside the printable area at fractional scales. */
+    width: calc(100% - 2px);
+    min-width: 0;
+    table-layout: fixed;
+    border-collapse: separate;
+    border-spacing: 0;
+  }
+  .print-reader .markdown-table-wrap thead { display: table-header-group; position: static; width: auto; height: auto; clip-path: none; overflow: visible; }
+  .print-reader .markdown-table-wrap tbody { display: table-row-group; }
+  .print-reader .markdown-table-wrap colgroup { display: table-column-group; }
+  .print-reader .markdown-table-wrap tr { display: table-row; break-inside: avoid; }
+  [data-print-style] .print-reader .markdown-table-wrap :is(th,td) {
+    display: table-cell;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    border: 0;
+    border-left: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+  }
+  .print-reader .markdown-table-wrap thead tr:first-child th { border-top: 1px solid var(--border); }
+  [data-print-style] .print-reader .markdown-table-wrap :is(th,td):last-child { border-right: 1px solid var(--border); }
+  .print-reader .markdown-table-wrap th { background: var(--reader-table-header, var(--surface-muted)); }
+  .print-reader .mermaid-diagram { break-inside: avoid; margin-inline: 0; }
+  .print-reader :is(img, .mermaid-svg svg) { display: block; max-width: 100%; max-height: 240mm; height: auto; object-fit: contain; break-inside: avoid; }
+  .print-reader :is(.katex-display, .katex-display > .katex) { max-width: 100%; white-space: normal; }
+`
+
+export function readPrintStyles(source: Document) {
+  return Array.from(source.head.querySelectorAll<HTMLLinkElement | HTMLStyleElement>('link[rel="stylesheet"], style'))
+    .map((node) => {
+      if (node instanceof HTMLStyleElement) return node.outerHTML
+      return `<link rel="stylesheet" href="${escapeHtml(node.href)}">`
+    }).join('')
+}
+
+export function buildPrintDocument(
+  title: string,
+  bodyHtml: string,
+  appearance: { theme: ReaderTheme; layoutClasses: string; styles: string; printStyle: PrintStyle; fontSize: PrintFontSize },
+) {
   return `<!doctype html>
-<html>
+<html lang="zh-CN" data-theme="${appearance.theme}" data-print-style="${appearance.printStyle}">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta charset="utf-8">
   <title>${escapeHtml(title)}</title>
-  <style>
-    :root { color: #33413a; background: #fff; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif; font-size: 16px; line-height: 1.72; }
-    * { box-sizing: border-box; }
-    body { margin: 0; padding: 18px 20px 40px; }
-    h1,h2,h3,h4,h5,h6 { color: #111a16; line-height: 1.28; margin: 1.4em 0 .65em; }
-    h1 { font-size: 1.7em; margin-top: 0; }
-    h2 { font-size: 1.42em; }
-    h3 { font-size: 1.16em; }
-    p, ul, ol, blockquote, pre, table { margin: 0 0 16px; }
-    img, video { max-width: 100%; height: auto; }
-    table { width: 100%; border-collapse: collapse; border: 1px solid #dde5dd; }
-    th, td { padding: 8px 10px; border: 1px solid #dde5dd; }
-    th { background: #f3f6f2; color: #111a16; }
-    pre { padding: 13px; border-radius: 4px; overflow-x: auto; background: #f5f5f5; color: #333; }
-    code { font-family: SFMono-Regular, Consolas, monospace; font-size: 0.9em; }
-    a { color: #138263; text-decoration: none; }
-    blockquote { padding: 10px 12px; border-left: 3px solid #138263; background: #e3f3ed; margin-left: 0; }
-    .mermaid-diagram { margin: 18px 0; break-inside: avoid; }
-    .mermaid-svg svg { display: block; max-width: 100%; height: auto; margin: 0 auto; }
-    .mermaid-render-host, .mermaid-status, .mermaid-fallback { display: none; }
-    mark.search-hit { background: transparent; color: inherit; }
-  </style>
-  ${PRINT_CSS}
+  ${appearance.styles}
+  <style>${READER_PRINT_CSS}${appearance.fontSize === 'reader' ? '' : `.print-reader :is(.reader-content, .source-view) { font-size: ${appearance.fontSize}pt; }`}</style>
 </head>
-<body>${bodyHtml}</body>
+<body class="print-reader ${escapeHtml(appearance.layoutClasses)}">
+  ${bodyHtml}
+</body>
 </html>`
+}
+
+export function markdownPdfTitle(fileName: string) {
+  const leafName = fileName.split(/[\\/]/).at(-1) ?? fileName
+  return leafName.replace(/\.(?:md|markdown|mdown)$/i, '').trim() || 'Markdown'
+}
+
+export async function recolorPrintDiagrams(snapshot: HTMLElement, style: DiagramStyle, signal: AbortSignal) {
+  const figures = snapshot.querySelectorAll<HTMLElement>('[data-mermaid-source][data-render-status="ready"]')
+  if (!figures.length) return
+  const { renderMermaidSvg } = await import('../mermaid-renderer')
+  const host = document.createElement('div')
+  host.style.cssText = 'position:fixed;left:-10000px;top:0'
+  document.body.appendChild(host)
+  try {
+    for (const figure of figures) {
+      signal.throwIfAborted()
+      const source = figure.dataset.mermaidSource
+      const target = figure.querySelector('.mermaid-svg')
+      if (!source || !target) continue
+      try {
+        const diagram = await renderMermaidSvg(source, 'light', style, 'print-' + crypto.randomUUID(), host, () => signal.aborted)
+        target.innerHTML = diagram.svg
+      } catch {
+        const fallback = snapshot.ownerDocument.createElement('pre')
+        fallback.textContent = source
+        figure.replaceWith(fallback)
+      } finally {
+        host.replaceChildren()
+      }
+    }
+  } finally {
+    host.remove()
+  }
 }
 
 export function escapeHtml(value: string) {

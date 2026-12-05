@@ -35,8 +35,8 @@
     "targets": ["nsis"],
     "publisher": "FastViewer",
     "category": "Productivity",
-    "shortDescription": "轻量 Markdown 与 HTML 阅读器",
-    "longDescription": "轻页是一款本地优先的 Markdown 与 HTML 阅读器。",
+    "shortDescription": "轻量 Markdown 阅读器",
+    "longDescription": "轻页是一款本地优先的 Markdown 阅读器。",
     "icon": [
       "windows/lightpage-32.png",
       "windows/lightpage-128.png",

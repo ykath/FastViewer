@@ -29,16 +29,19 @@ function createDependencies(overrides: Partial<DesktopPlatformDependencies> = {}
 
 describe('desktop platform adapter', () => {
   it('keeps the order of readable picker files and removes duplicate canonical paths', async () => {
-    const paths = ['C:/first.md', 'missing.md', 'C:/FIRST.md', 'C:/last.html']
+    const paths = ['C:/first.md', 'missing.md', 'C:/FIRST.md', 'C:/old.html', 'C:/last.mdown']
     const openDialog = vi.fn(async () => paths) as DesktopPlatformDependencies['openDialog']
     const invoke = vi.fn(async (_command, args) => {
       const path = String(args?.path).toLowerCase()
-      if (path === 'missing.md') throw new Error('missing')
+      if (path === 'missing.md' || path.endsWith('.html')) throw new Error('unavailable')
       return { path, fileName: path.split('/').at(-1), size: 7, source: 'picker' }
     }) as DesktopPlatformDependencies['invoke']
     const desktop = createDesktopPlatform(createDependencies({ openDialog, invoke }))
-    await expect(desktop.pickDocuments()).resolves.toMatchObject([{ path: 'c:/first.md' }, { path: 'c:/last.html' }])
-    expect(openDialog).toHaveBeenCalledWith(expect.objectContaining({ multiple: true }))
+    await expect(desktop.pickDocuments()).resolves.toMatchObject([{ path: 'c:/first.md' }, { path: 'c:/last.mdown' }])
+    expect(openDialog).toHaveBeenCalledWith(expect.objectContaining({ multiple: true, filters: [
+      { name: 'Markdown', extensions: ['md', 'markdown', 'mdown'] },
+      { name: 'ZIP 文档包', extensions: ['zip'] },
+    ] }))
   })
   it('marks desktop and web runtimes without invoking native APIs', () => {
     const desktop = createDesktopPlatform(createDependencies())

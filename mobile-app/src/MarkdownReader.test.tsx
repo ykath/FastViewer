@@ -343,7 +343,7 @@ describe('MarkdownReader', () => {
     )
 
     expect(screen.getByText('正文仍然显示。')).toBeTruthy()
-    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('流程图绘制失败'))
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('图表绘制失败'))
     expect(screen.getByRole('alert').textContent).toContain('not a diagram')
   })
 })

@@ -10,7 +10,7 @@ import { backgroundTasks } from '../background-tasks'
 import { finishPerformanceSpan, startPerformanceSpan } from '../performance-metrics'
 import { buildSafeHtmlDocument, rewriteRelativeResources, type HtmlRenderInfo } from '../html-processing'
 import type { DocumentRecord } from '../document-types'
-import type { ThemeMode } from '../reader-settings'
+import type { DiagramStyle, PrintFontSize, PrintStyle, ReaderTheme, ThemeMode } from '../reader-settings'
 import { waitForRichTextRender } from '../rich-text-copy'
 import {
   PRINT_CSS,
@@ -21,7 +21,11 @@ import {
   captureHtmlSourceAsCanvas,
   cropCanvas,
   escapeHtml,
+  markdownPdfTitle,
   paginateCanvas,
+  readPrintStyles,
+  recolorPrintDiagrams,
+  waitForFrameResources,
 } from './export-capture'
 
 export function useReaderExport({
@@ -34,6 +38,11 @@ export function useReaderExport({
   scrollRef,
   htmlInfo,
   resolvedTheme,
+  displayTheme,
+  layoutClasses,
+  diagramStyle,
+  printStyle,
+  printFontSize,
   allowScripts,
   allowExternalResources,
 }: {
@@ -46,6 +55,11 @@ export function useReaderExport({
   scrollRef: RefObject<HTMLElement | null>
   htmlInfo: HtmlRenderInfo | null
   resolvedTheme: ThemeMode
+  displayTheme: ReaderTheme
+  layoutClasses: string
+  diagramStyle: DiagramStyle
+  printStyle: PrintStyle
+  printFontSize: PrintFontSize
   allowScripts: boolean
   allowExternalResources: boolean
 }) {
@@ -109,6 +123,9 @@ export function useReaderExport({
     setMenuOpen(false)
     const exportStartedAt = startPerformanceSpan()
     const { task, signal } = backgroundTasks.begin('pdf-export', `正在导出 ${doc.fileName}`)
+    let printFrame: HTMLIFrameElement | undefined
+    let handedOff = false
+    let restorePrintTitle: (() => void) | undefined
     try {
       backgroundTasks.update(task.id, { progress: 0.1 })
       if (Capacitor.isNativePlatform()) {
@@ -128,37 +145,68 @@ export function useReaderExport({
         return
       }
 
+      const printTitle = isDesktop ? markdownPdfTitle(doc.fileName) : doc.fileName
+      const style = isDesktop ? printStyle : 'theme'
+      const theme = style === 'plain' ? 'light' : displayTheme
       let printHtml: string
       if (doc.fileType === 'html' && htmlInfo) {
         printHtml = htmlInfo.srcDoc.replace('</head>', `${PRINT_CSS}</head>`)
       } else {
-        const rendered = (await prepareRenderedContent())?.innerHTML ?? `<pre>${escapeHtml(doc.content)}</pre>`
-        printHtml = buildPrintDocument(doc.fileName, rendered)
+        const initialRoot = contentRef.current
+        const rendered = await prepareRenderedContent()
+        if (initialRoot && (!rendered || rendered !== initialRoot || !rendered.isConnected)) {
+          throw new Error('文档已变化，请重新发起打印')
+        }
+        const snapshot = rendered?.cloneNode(true) as HTMLElement | undefined
+        if (snapshot) {
+          snapshot.querySelectorAll('[data-reader-control], .mermaid-render-host, .mermaid-status').forEach((element) => element.remove())
+          snapshot.querySelectorAll('mark.search-hit, mark[data-annotation-id]').forEach((element) => element.replaceWith(...element.childNodes))
+          snapshot.querySelectorAll<HTMLImageElement>('img').forEach((image) => { image.loading = 'eager' })
+          if (style === 'plain' && displayTheme !== 'light') await recolorPrintDiagrams(snapshot, diagramStyle, signal)
+        }
+        printHtml = buildPrintDocument(
+          printTitle,
+          snapshot?.outerHTML ?? `<pre class="source-view">${escapeHtml(doc.content)}</pre>`,
+          { theme, printStyle: style, fontSize: isDesktop ? printFontSize : 'reader', layoutClasses, styles: readPrintStyles(window.document) },
+        )
       }
+      if (signal.aborted) throw new DOMException('导出已取消', 'AbortError')
 
-      const printFrame = window.document.createElement('iframe')
-      printFrame.style.cssText = 'position:fixed;left:-9999px;width:800px;height:600px;'
-      window.document.body.appendChild(printFrame)
-
-      const frameDoc = printFrame.contentDocument ?? printFrame.contentWindow?.document
-      if (!frameDoc) throw new Error('无法创建打印窗口')
-
-      frameDoc.open()
-      frameDoc.write(printHtml)
-      frameDoc.close()
-      backgroundTasks.update(task.id, { progress: 0.45 })
-
-      await new Promise<void>((resolve) => {
-        printFrame.onload = () => resolve()
-        setTimeout(resolve, 1500)
+      const frame = window.document.createElement('iframe')
+      printFrame = frame
+      frame.style.cssText = 'position:fixed;left:-9999px;width:800px;height:1100px;'
+      await new Promise<void>((resolve, reject) => {
+        const timeout = window.setTimeout(() => reject(new Error('打印页面加载超时')), 15_000)
+        frame.addEventListener('load', () => {
+          window.clearTimeout(timeout)
+          resolve()
+        }, { once: true })
+        frame.srcdoc = printHtml
+        window.document.body.appendChild(frame)
       })
 
+      const target = frame.contentWindow
+      if (!target || !frame.contentDocument) throw new Error('无法创建打印窗口')
+      backgroundTasks.update(task.id, { progress: 0.45 })
+      await waitForFrameResources(frame.contentDocument)
       if (signal.aborted) throw new DOMException('导出已取消', 'AbortError')
       backgroundTasks.update(task.id, { progress: 0.85 })
-
-      printFrame.contentWindow?.print()
-      setTimeout(() => printFrame.remove(), 3000)
-      onShowToast('已调起浏览器打印/PDF 导出', 'success')
+      const originalTitle = window.document.title
+      if (isDesktop) window.document.title = printTitle
+      const finishPrint = () => {
+        window.removeEventListener('afterprint', finishPrint)
+        target.removeEventListener('afterprint', finishPrint)
+        window.clearTimeout(cleanupTimeout)
+        if (isDesktop && window.document.title === printTitle) window.document.title = originalTitle
+        frame.remove()
+      }
+      restorePrintTitle = finishPrint
+      window.addEventListener('afterprint', finishPrint, { once: true })
+      target.addEventListener('afterprint', finishPrint, { once: true })
+      const cleanupTimeout = window.setTimeout(finishPrint, 120_000)
+      target.print()
+      handedOff = true
+      onShowToast('已打开打印与 PDF 导出预览', 'success')
       finishPerformanceSpan('pdf-export', exportStartedAt, { browserPrint: true })
       backgroundTasks.complete(task.id)
     } catch (err) {
@@ -169,6 +217,10 @@ export function useReaderExport({
         onShowToast(`PDF 导出失败：${msg}`, 'warning')
       }
     } finally {
+      if (!handedOff) {
+        if (restorePrintTitle) restorePrintTitle()
+        else printFrame?.remove()
+      }
       if (!signal.aborted && backgroundTasks.list().find((item) => item.id === task.id)?.status === 'running') backgroundTasks.complete(task.id)
       setExportRenderAll(false)
       setExporting(false)

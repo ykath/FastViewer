@@ -4,6 +4,7 @@ export type RichTextPayload = {
 }
 
 type RichTextBuildOptions = {
+  fragment?: boolean
   renderMermaid?: (svg: SVGSVGElement) => Promise<string>
 }
 
@@ -64,15 +65,13 @@ export async function buildRichTextPayload(
   replaceTaskCheckboxes(clone)
   replaceImageFallbacks(clone)
   replaceVideoPlayers(clone)
-  unwrapMatches(clone, 'mark.search-hit, mark.annotation-highlight')
-  clone.querySelectorAll('.markdown-table-hscroll, [data-reader-control]').forEach((element) => element.remove())
-  unwrapMatches(clone, '.markdown-table-block, .markdown-table-wrap, .render-block')
-  clone.querySelectorAll('style, script, button, .mermaid-render-host, .mermaid-status, .mermaid-fallback, .mermaid-zoom-overlay').forEach((element) => element.remove())
+  cleanReaderCopyContent(clone)
   clone.querySelectorAll('svg').forEach((element) => element.remove())
   applyPortableStyles(clone)
   cleanInternalAttributes(clone)
 
   const text = extractPortableText(clone)
+  if (options.fragment) return { html: clone.innerHTML, text }
   const escapedTitle = escapeHtml(title)
   const html = `<!doctype html><html><head><meta charset="utf-8"><title>${escapedTitle}</title></head><body style="margin:0;padding:0;background:#ffffff;">${clone.outerHTML}</body></html>`
   return { html, text }
@@ -190,7 +189,7 @@ async function replaceMermaidDiagrams(
       try {
         const image = clone.ownerDocument.createElement('img')
         image.src = await renderMermaid(svg)
-        image.alt = 'Mermaid 流程图'
+        image.alt = sourceFigure?.querySelector('.mermaid-svg')?.getAttribute('aria-label') || 'Mermaid 流程图'
         figure.replaceWith(image)
         return
       } catch {
@@ -199,7 +198,7 @@ async function replaceMermaidDiagrams(
     }
     const pre = clone.ownerDocument.createElement('pre')
     const code = clone.ownerDocument.createElement('code')
-    code.textContent = source || sourceFigure?.textContent?.trim() || 'Mermaid 流程图'
+    code.textContent = source || sourceFigure?.textContent?.trim() || 'Mermaid 图表'
     pre.appendChild(code)
     figure.replaceWith(pre)
   }))
@@ -245,6 +244,12 @@ function replaceVideoPlayers(root: HTMLElement) {
     replacement.textContent = title === '视频' ? '[视频]' : `[视频：${title}]`
     element.replaceWith(replacement)
   })
+}
+
+export function cleanReaderCopyContent(root: HTMLElement) {
+  unwrapMatches(root, 'mark.search-hit, mark.annotation-highlight, mark[data-annotation-id]')
+  root.querySelectorAll('.markdown-table-hscroll, [data-reader-control], style, script, button, .mermaid-render-host, .mermaid-status, .mermaid-fallback, .mermaid-zoom-overlay').forEach((element) => element.remove())
+  unwrapMatches(root, '.markdown-table-block, .markdown-table-wrap, .render-block')
 }
 
 function unwrapMatches(root: HTMLElement, selector: string) {

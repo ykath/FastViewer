@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { base64ToBytes } from '../encoding'
 import type { DocumentRecord, DocumentType } from '../document-types'
 import { useDocumentStore } from '../use-document-store'
-import { DEFAULT_READER_SETTINGS, DESKTOP_THEMES } from '../reader-settings'
+import { DEFAULT_READER_SETTINGS, DESKTOP_THEMES, PRINT_FONT_SIZES } from '../reader-settings'
 import type { ReaderSettings } from '../reader-settings'
 import type { DesktopDirectoryDocument } from '../desktop-platform'
 
@@ -69,8 +69,17 @@ export const seedDocuments: DocumentRecord[] = [
     fileExtension: 'html',
   },
 ]
-export function usePersistentDocuments() {
-  return useDocumentStore(seedDocuments)
+const desktopSeedDocuments = [
+  createRecordFromContent({
+    ...seedDocuments[0],
+    fileSize: undefined,
+    content: '# 会议纪要\n\n用轻页打开 Markdown 文档。\n\n## 议程\n\n- 查看多个文档标签\n- 使用目录和查找定位章节\n\n## 待办\n\n- [ ] 汇总阅读笔记\n',
+  }),
+  seedDocuments[1],
+]
+
+export function usePersistentDocuments(desktop = false) {
+  return useDocumentStore(desktop ? desktopSeedDocuments : seedDocuments)
 }
 
 function readReaderSettings(): ReaderSettings {
@@ -79,6 +88,8 @@ function readReaderSettings(): ReaderSettings {
     if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return DEFAULT_READER_SETTINGS
     const settings = { ...DEFAULT_READER_SETTINGS, ...stored }
     if (!DESKTOP_THEMES.includes(settings.themeMode)) settings.themeMode = 'system'
+    if (settings.printStyle !== 'theme') settings.printStyle = DEFAULT_READER_SETTINGS.printStyle
+    if (!PRINT_FONT_SIZES.includes(settings.printFontSize)) settings.printFontSize = DEFAULT_READER_SETTINGS.printFontSize
     return settings
   } catch {
     return DEFAULT_READER_SETTINGS
@@ -270,9 +281,13 @@ export function inferFileType(fileName: string): DocumentType {
   return 'text'
 }
 
+export function startsWithHtmlDocument(content: string) {
+  return /^(?:<!doctype\s+html|<html[\s>]|<head[\s>]|<body[\s>])/i.test(content.trimStart())
+}
+
 export function looksLikeHtml(content: string) {
   const sample = content.trim().slice(0, 4096)
-  return /^(?:<!doctype\s+html|<html[\s>]|<head[\s>]|<body[\s>])/i.test(sample)
+  return startsWithHtmlDocument(sample)
     || /<(?:article|section|main|div|p|h[1-6]|table|style)(?:\s[^>]*)?>/i.test(sample)
 }
 

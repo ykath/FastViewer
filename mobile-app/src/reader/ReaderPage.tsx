@@ -6,6 +6,7 @@ import { FileMenu } from './FileMenu'
 import { useReaderAnnotations } from './useReaderAnnotations'
 import { useReaderSearch } from './useReaderSearch'
 import { useReaderExport } from './useReaderExport'
+import { copyReaderSelection, type SelectionCopyFormat } from './selection-copy'
 import { AlertCircle, ChevronLeft, ChevronDown, ChevronUp, Copy, FileCode2, FileText, FolderOpen, ImageDown, ListTree, Loader2, Menu, MessageSquare, Moon, Pin, PinOff, Search, Share2, ShieldCheck, SlidersHorizontal, Sun, X } from 'lucide-react'
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import QRCode from 'qrcode'
@@ -21,7 +22,7 @@ import { finishPerformanceSpan, startPerformanceSpan } from '../performance-metr
 import { buildSafeHtmlDocument, classifyMarkdownLink, extractMarkdownHeadings, getDocumentLinkBasePath, isDesktopAbsolutePath, isSameDocumentPath, resolveDesktopDocumentPath, resolveDocumentLinkHref, rewriteRelativeResources, shouldConfineDocumentLinks } from '../html-processing'
 import type { HeadingItem } from '../html-processing'
 import { nextThemePreference, themePreferenceLabel } from '../reader-settings'
-import type { ReaderSettings, ThemeMode } from '../reader-settings'
+import type { ReaderSettings, ReaderTheme, ThemeMode } from '../reader-settings'
 import { desktopPlatform } from '../desktop-platform'
 import type { DesktopDirectoryListing } from '../desktop-platform'
 import type { DocumentAnnotation, DocumentRepository, BackgroundTask } from '../domain-models'
@@ -47,6 +48,7 @@ export type ReaderPageProps = {
   packageDocuments: DocumentRecord[]
   settings: ReaderSettings
   resolvedTheme: ThemeMode
+  displayTheme?: ReaderTheme
   onBack: () => void
   onUpdate: (patch: Partial<DocumentRecord>) => void
   onReload?: () => Promise<boolean>
@@ -71,7 +73,6 @@ export type ReaderPageProps = {
   directoryPinned: boolean
   onToggleDirectoryPin: () => void
   onOpenDirectoryDocument: (path: string) => void
-  onOpenDirectoryDocumentInNewWindow: (path: string) => void
   onDirectorySortModeChange: (mode: DirectorySortMode) => void
   pendingSearchQuery?: string | null
 }
@@ -82,6 +83,7 @@ export function ReaderPage({
   packageDocuments,
   settings,
   resolvedTheme,
+  displayTheme = resolvedTheme,
   onBack,
   onUpdate,
   onReload,
@@ -100,7 +102,6 @@ export function ReaderPage({
   directoryPinned,
   onToggleDirectoryPin,
   onOpenDirectoryDocument,
-  onOpenDirectoryDocumentInNewWindow,
   onDirectorySortModeChange,
   pendingSearchQuery,
 }: ReaderPageProps) {
@@ -117,8 +118,10 @@ export function ReaderPage({
   const [menuOpen, setMenuOpen] = useState(false)
   const [menuPosition, setMenuPosition] = useState({ x: 0, y: 0 })
   const [readerToolsOpen, setReaderToolsOpen] = useState(false)
+  const showReaderTools = !isDesktop || settings.desktopShowReaderTools
   const [readerToolbarY, setReaderToolbarY] = useState<number | null>(settings.readerToolbarY)
   const [encodingOpen, setEncodingOpen] = useState(false)
+  const [encodingPosition, setEncodingPosition] = useState({ x: 0, y: 0 })
   const [htmlPermissionsOpen, setHtmlPermissionsOpen] = useState(false)
   const [imageExportOpen, setImageExportOpen] = useState(false)
   const [packageOpen, setPackageOpen] = useState(false)
@@ -129,6 +132,7 @@ export function ReaderPage({
   const [annotationRenderTick, setAnnotationRenderTick] = useState(0)
   const [richCopyRenderAll, setRichCopyRenderAll] = useState(false)
   const [selectionAction, setSelectionAction] = useState<ReaderSelectionAction | null>(null)
+  const [selectionCopyMenu, setSelectionCopyMenu] = useState<ReaderSelectionAction | null>(null)
   const [shareCardText, setShareCardText] = useState<string | null>(null)
   const [shareCardTemplate, setShareCardTemplate] = useState<ShareCardTemplate>('simple')
   const [shareCardSourceUrl, setShareCardSourceUrl] = useState('')
@@ -254,6 +258,10 @@ export function ReaderPage({
   }, [settings.readerToolbarY])
 
   useEffect(() => {
+    if (!showReaderTools) setReaderToolsOpen(false)
+  }, [showReaderTools])
+
+  useEffect(() => {
     window.document.documentElement.dataset.readerToc = desktopTocOpen ? 'open' : 'closed'
     return () => {
       delete window.document.documentElement.dataset.readerToc
@@ -349,6 +357,15 @@ export function ReaderPage({
     setMenuOpen(true)
   }
 
+  const openDesktopEncoding = (event: React.MouseEvent<HTMLButtonElement>) => {
+    const button = event.currentTarget.getBoundingClientRect()
+    setEncodingPosition({
+      x: clamp(button.right - 300, 12, window.innerWidth - 312),
+      y: button.bottom + 6,
+    })
+    setEncodingOpen(true)
+  }
+
   const allowScripts = document.fileType === 'html' && Boolean(document.allowHtmlScripts ?? document.trustedHtml)
   const allowForms = document.fileType === 'html' && Boolean(document.allowHtmlForms)
   const allowPopups = document.fileType === 'html' && Boolean(document.allowHtmlPopups)
@@ -409,6 +426,7 @@ export function ReaderPage({
     scrollRef,
     iframeRef,
     contentRevision,
+    documentRevision: markdownContentRevision,
     renderPlainText,
     activeHeadingId,
     annotations,
@@ -591,6 +609,7 @@ export function ReaderPage({
       else if (command === 'font-reset') onSetSettings({ ...settings, fontSizeLevel: 2 })
       else if (command === 'bookmark') void addBookmark()
       else if (command === 'highlight') void highlightCurrentSelection()
+      else if (command === 'reload') void reloadDocument()
     }
     window.addEventListener('lightpage-reader-command', handleCommand)
     return () => window.removeEventListener('lightpage-reader-command', handleCommand)
@@ -661,6 +680,25 @@ export function ReaderPage({
     }
   }
 
+  const copySelectedContent = async (format: SelectionCopyFormat) => {
+    if (!selectionAction?.copySnapshot || selectionAction.documentRevision !== markdownContentRevision) return
+    const snapshot = selectionAction.copySnapshot
+    setSelectionCopyMenu(null)
+    setSelectionAction(null)
+    window.getSelection()?.removeAllRanges()
+    try {
+      await copyReaderSelection(snapshot, format)
+      onShowToast('已复制所选内容', 'success')
+    } catch {
+      onShowToast('复制失败，请检查系统剪贴板权限', 'warning')
+    }
+  }
+
+  useEffect(() => {
+    setSelectionAction(null)
+    setSelectionCopyMenu(null)
+  }, [document.id, markdownContentRevision, readerMode])
+
   const nextSearchResult = (delta: number) => {
     if (searchCount === 0) return
     setSearchIndex((current) => (current + delta + searchCount) % searchCount)
@@ -672,6 +710,7 @@ export function ReaderPage({
       return true
     }
     if (selectionAction) {
+      setSelectionCopyMenu(null)
       setSelectionAction(null)
       window.getSelection()?.removeAllRanges()
       return true
@@ -888,6 +927,13 @@ export function ReaderPage({
     onShowToast('已恢复默认阅读排版', 'success')
   }
 
+  const reloadDocument = async () => {
+    setSelectionAction(null)
+    setSelectionCopyMenu(null)
+    window.getSelection()?.removeAllRanges()
+    return await onReload?.() ?? false
+  }
+
   const switchEncoding = (encoding: EncodingLabel) => {
     if (!document.rawBase64) {
       onShowToast('文件过大，无法切换编码，请重新打开文件', 'warning')
@@ -916,6 +962,11 @@ export function ReaderPage({
     scrollRef,
     htmlInfo,
     resolvedTheme,
+    displayTheme,
+    layoutClasses: `font-level-${settings.fontSizeLevel} line-level-${settings.lineHeightLevel} code-level-${settings.codeSizeLevel}`,
+    diagramStyle: settings.diagramStyle,
+    printStyle: settings.printStyle,
+    printFontSize: settings.printFontSize,
     allowScripts,
     allowExternalResources,
   })
@@ -1122,7 +1173,7 @@ export function ReaderPage({
       return <p className="sheet-empty">当前文件没有可访问的本地目录。</p>
     }
     if (sortedDirectoryFiles.length === 0) {
-      return <p className="sheet-empty">当前目录没有 Markdown 或 HTML 文档。</p>
+      return <p className="sheet-empty">当前目录没有 Markdown 文档。</p>
     }
     const activePath = document.sourceUri?.replace(/\\/g, '/').toLocaleLowerCase()
     return (
@@ -1130,34 +1181,24 @@ export function ReaderPage({
         {sortedDirectoryFiles.map((file) => {
           const selected = file.path.replace(/\\/g, '/').toLocaleLowerCase() === activePath
           return (
-            <div key={file.path} className="directory-file-row">
-              <button
-                className={`directory-document${selected ? ' active' : ''}`}
-                type="button"
-                disabled={selected}
-                title={file.path}
-                onClick={() => onOpenDirectoryDocument(file.path)}
-              >
-                {file.fileName.toLocaleLowerCase().endsWith('.html') || file.fileName.toLocaleLowerCase().endsWith('.htm')
-                  ? <FileCode2 size={16} />
-                  : <FileText size={16} />}
-                <span><strong>{file.fileName}</strong><small>{directoryFileDetails(file)}</small></span>
-              </button>
-              <button
-                className="directory-new-window"
-                type="button"
-                aria-label={`在新窗口打开 ${file.fileName}`}
-                onClick={() => onOpenDirectoryDocumentInNewWindow(file.path)}
-              >
-                新窗口
-              </button>
-            </div>
+            <button
+              key={file.path}
+              className={`directory-document${selected ? ' active' : ''}`}
+              type="button"
+              disabled={selected}
+              title={file.path}
+              onClick={() => onOpenDirectoryDocument(file.path)}
+            >
+              <FileText size={16} />
+              <span><strong>{file.fileName}</strong><small>{directoryFileDetails(file)}</small></span>
+            </button>
           )
         })}
       </div>
     )
   }
 
+  const EncodingContainer = isDesktop ? DesktopPopover : Sheet
   const fileMenu = (
     <FileMenu
       document={document}
@@ -1167,7 +1208,7 @@ export function ReaderPage({
       packageCount={packageDocuments.length}
       exporting={exporting}
       renderFailed={renderFailed}
-      onReload={onReload}
+      onReload={onReload ? reloadDocument : undefined}
       onOpenInNewWindow={isDesktop ? onOpenFileInNewWindow : undefined}
       onClose={() => setMenuOpen(false)}
       onSaveToLibrary={saveToLibrary}
@@ -1187,6 +1228,7 @@ export function ReaderPage({
       onOpenHtmlPermissions={() => setHtmlPermissionsOpen(true)}
       onOpenEncoding={() => setEncodingOpen(true)}
       onExportPdf={() => { void exportPdf() }}
+      themedPrint={settings.printStyle === 'theme'}
       onOpenImageExport={() => setImageExportOpen(true)}
       onShareOriginal={() => { void shareOriginalFile() }}
     />
@@ -1220,7 +1262,7 @@ export function ReaderPage({
                 <span>{item.anchor.exact || item.anchor.headingId || '当前位置'}</span>
                 {item.note && <small>{item.note}</small>}
               </button>
-              {item.anchor.exact && <button type="button" className="annotation-card" onClick={() => setShareCardText(item.anchor.exact)} aria-label="生成阅读卡片"><Share2 size={16} /></button>}
+              {!isDesktop && item.anchor.exact && <button type="button" className="annotation-card" onClick={() => setShareCardText(item.anchor.exact)} aria-label="生成阅读卡片"><Share2 size={16} /></button>}
               {item.kind === 'note' && <button type="button" className="annotation-card" onClick={() => { void editAnnotation(item) }} aria-label="编辑批注"><MessageSquare size={16} /></button>}
               <button type="button" className="annotation-delete" onClick={() => { void removeAnnotation(item.id) }} aria-label="删除批注"><X size={16} /></button>
             </article>
@@ -1245,6 +1287,9 @@ export function ReaderPage({
       ref={scrollRef}
       onScroll={scheduleReadPositionSave}
       onPointerUp={() => window.setTimeout(captureReaderSelection)}
+      onKeyUp={(event) => {
+        if (isDesktop && event.shiftKey && /^(Arrow|Home|End|Page)/.test(event.key)) captureReaderSelection()
+      }}
       onClick={handleReaderTap}
       onDoubleClick={handleReaderDoubleTap}
     >
@@ -1297,6 +1342,16 @@ export function ReaderPage({
             <ListTree size={17} />
             <span>目录</span>
           </button>
+          {isDesktop && <button
+            className={`desktop-toolbar-button desktop-only${encodingOpen ? ' active' : ''}`}
+            type="button"
+            onClick={openDesktopEncoding}
+            aria-label={`编码设置（${document.encoding.toUpperCase()}）`}
+            aria-expanded={encodingOpen}
+          >
+            <FileCode2 size={17} />
+            <span>{document.encoding.toUpperCase()}</span>
+          </button>}
           <button
             className={`desktop-toolbar-button desktop-only${menuOpen ? ' active' : ''}`}
             type="button"
@@ -1438,7 +1493,7 @@ export function ReaderPage({
         </div>
       ))}
 
-      <div className="reader-status">
+      {!isDesktop && <div className="reader-status">
         <span>{statusText}</span>
         <button className="encoding-badge" type="button" onClick={() => setEncodingOpen(true)}>
           {document.encoding}
@@ -1456,7 +1511,7 @@ export function ReaderPage({
           </button>
         )}
         <span>本地处理</span>
-      </div>
+      </div>}
 
       {document.fileType === 'html' && htmlInfo && htmlInfo.externalResources.length > 0 && (
         <div className={`external-resource-banner${allowExternalResources ? ' allowed' : ''}`}>
@@ -1531,7 +1586,7 @@ export function ReaderPage({
               documentPath={document.archiveRelativePath ?? document.fileName}
               resources={document.archiveResources}
               contentRef={contentRef}
-              themeMode={resolvedTheme}
+              themeMode={displayTheme}
               diagramStyle={settings.diagramStyle}
               onOpenExternalLink={handleOpenExternalLink}
               onOpenDocumentLink={handleOpenDocumentLink}
@@ -1549,7 +1604,7 @@ export function ReaderPage({
 
       </div>
 
-      <div
+      {showReaderTools && <div
         className={`reader-toolbar${readerToolsOpen ? ' open' : ''}`}
         aria-label="阅读工具"
         style={readerToolbarY === null ? undefined : { bottom: `${(1 - readerToolbarY) * 100}svh` }}
@@ -1604,21 +1659,40 @@ export function ReaderPage({
         >
           {readerToolsOpen ? <X size={20} /> : <SlidersHorizontal size={20} />}
         </button>
-      </div>
+      </div>}
 
-      {!Capacitor.isNativePlatform() && selectionAction && (
+      {!Capacitor.isNativePlatform() && selectionAction && selectionAction.documentRevision === markdownContentRevision && (
         <div
           className="selection-actions"
           role="toolbar"
           aria-label="所选文字操作"
           style={{ left: selectionAction.x, top: selectionAction.y }}
           onPointerDown={(event) => event.preventDefault()}
+          onPointerUp={(event) => event.stopPropagation()}
         >
-          <button type="button" onClick={() => { void saveSelectionAnnotation('highlight', selectionAction, 'yellow') }} aria-label="黄色高亮"><span className="highlight-swatch yellow" /></button>
+          {selectionAction.anchor && <><button type="button" onClick={() => { void saveSelectionAnnotation('highlight', selectionAction, 'yellow') }} aria-label="黄色高亮"><span className="highlight-swatch yellow" /></button>
           <button type="button" onClick={() => { void saveSelectionAnnotation('highlight', selectionAction, 'green') }} aria-label="绿色高亮"><span className="highlight-swatch green" /></button>
           <button type="button" onClick={() => { void saveSelectionAnnotation('highlight', selectionAction, 'blue') }} aria-label="蓝色高亮"><span className="highlight-swatch blue" /></button>
-          <button type="button" onClick={() => { void saveSelectionAnnotation('note') }}><MessageSquare size={16} />批注</button>
-          <button type="button" onClick={() => { setShareCardText(selectionAction.anchor.exact); setSelectionAction(null); window.getSelection()?.removeAllRanges() }}><Share2 size={16} />卡片</button>
+          <button type="button" onClick={() => { void saveSelectionAnnotation('note') }}><MessageSquare size={16} />批注</button></>}
+          {isDesktop ? (
+            <div className="selection-copy">
+              <button
+                type="button"
+                aria-expanded={selectionCopyMenu === selectionAction}
+                aria-controls={selectionCopyMenu === selectionAction ? 'selection-copy-formats' : undefined}
+                onClick={() => setSelectionCopyMenu((current) => current === selectionAction ? null : selectionAction)}
+              ><Copy size={16} />复制为<ChevronDown size={14} /></button>
+              {selectionCopyMenu === selectionAction && (
+                <div id="selection-copy-formats" role="group" aria-label="复制格式">
+                  <button type="button" onClick={() => { void copySelectedContent('rich') }}>富文本</button>
+                  <button type="button" onClick={() => { void copySelectedContent('markdown') }}>Markdown</button>
+                  <button type="button" onClick={() => { void copySelectedContent('html') }}>HTML</button>
+                </div>
+              )}
+            </div>
+          ) : selectionAction.anchor && (
+            <button type="button" onClick={() => { setShareCardText(selectionAction.anchor?.exact ?? null); setSelectionAction(null); window.getSelection()?.removeAllRanges() }}><Share2 size={16} />卡片</button>
+          )}
           <button type="button" onClick={() => setSelectionAction(null)} aria-label="关闭"><X size={15} /></button>
         </div>
       )}
@@ -1736,7 +1810,7 @@ export function ReaderPage({
       )}
 
       {encodingOpen && (
-        <Sheet title="编码设置" onClose={() => setEncodingOpen(false)}>
+        <EncodingContainer title="编码设置" position={encodingPosition} onClose={() => setEncodingOpen(false)}>
           <p className="sheet-description">当前编码：{document.encoding}</p>
           <div className="encoding-list">
             {ENCODING_OPTIONS.map((opt) => (
@@ -1754,7 +1828,7 @@ export function ReaderPage({
           {!document.rawBase64 && (
             <p className="sheet-description muted">文件较大，编码切换需要重新打开文件。</p>
           )}
-        </Sheet>
+        </EncodingContainer>
       )}
 
       {htmlPermissionsOpen && document.fileType === 'html' && (

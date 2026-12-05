@@ -21,14 +21,14 @@ use archive::{cancel_zip_import, import_zip_archive, remove_zip_archive, Archive
 use open_preferences::{
     get_external_open_mode, set_external_open_mode, ExternalOpenMode, OpenPreferences,
 };
-use system_integration::{add_recent_document, get_html_open_with, set_html_open_with};
+use system_integration::add_recent_document;
 use workspace::{
     cancel_workspace_index, get_document_revision, list_workspace_children, prepare_workspace_open,
     register_workspace, remove_workspace, restore_workspaces, search_workspace,
     start_workspace_index, unwatch_document, watch_document, DesktopWorkspaceState,
 };
 
-const SUPPORTED_EXTENSIONS: &[&str] = &["md", "markdown", "mdown", "html", "htm", "xhtml", "zip"];
+const MARKDOWN_EXTENSIONS: &[&str] = &["md", "markdown", "mdown"];
 const SUPPORTED_IMAGE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "gif", "webp"];
 const SUPPORTED_VIDEO_EXTENSIONS: &[&str] = &["mp4", "webm", "ogg", "ogv", "mov", "m4v"];
 const MAX_RELATIVE_RESOURCES: usize = 64;
@@ -398,8 +398,8 @@ pub(crate) fn validate_open_path(
     if extension == "rar" {
         return Err("请转换为 ZIP".to_string());
     }
-    if !SUPPORTED_EXTENSIONS.contains(&extension.as_str()) {
-        return Err("当前仅支持 Markdown 和 HTML 文件".to_string());
+    if extension != "zip" && !MARKDOWN_EXTENSIONS.contains(&extension.as_str()) {
+        return Err("当前仅支持 Markdown 文件和 ZIP 文档包".to_string());
     }
 
     let file_name = canonical
@@ -754,6 +754,10 @@ pub fn run() {
         .manage(DesktopWorkspaceState::default())
         .manage(ArchiveImportState::default())
         .setup(|app| {
+            #[cfg(windows)]
+            if let Err(error) = system_integration::remove_legacy_html_open_with() {
+                eprintln!("无法清理旧版 HTML 打开方式，下次启动时重试：{error}");
+            }
             let config = app.path().app_config_dir()?.join("external-open-mode.json");
             let mode = open_preferences::load_mode(&config);
             *app.state::<OpenPreferences>()
@@ -825,8 +829,6 @@ pub fn run() {
             start_workspace_index,
             cancel_workspace_index,
             search_workspace,
-            set_html_open_with,
-            get_html_open_with,
             add_recent_document,
             import_zip_archive,
             cancel_zip_import,
@@ -862,9 +864,8 @@ mod tests {
         fs::write(&html, b"<h1>test</h1>").unwrap();
 
         let (_, md_request) = validate_open_path(&markdown, "picker").unwrap();
-        let (_, html_request) = validate_open_path(&html, "launch").unwrap();
         assert_eq!(md_request.file_name, "中文 文件.MD");
-        assert_eq!(html_request.file_name, "report.HTML");
+        assert!(validate_open_path(&html, "launch").is_err());
 
         fs::remove_dir_all(root).unwrap();
     }
@@ -1013,7 +1014,7 @@ mod tests {
             .iter()
             .map(|item| item.file_name.as_str())
             .collect::<Vec<_>>();
-        assert_eq!(names, vec!["a.md", "B.html"]);
+        assert_eq!(names, vec!["a.md"]);
 
         fs::remove_dir_all(root).unwrap();
     }

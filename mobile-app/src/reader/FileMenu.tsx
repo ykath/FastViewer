@@ -38,6 +38,7 @@ export function FileMenu({
   onOpenHtmlPermissions,
   onOpenEncoding,
   onExportPdf,
+  themedPrint,
   onOpenImageExport,
   onShareOriginal,
   renderFailed,
@@ -64,6 +65,7 @@ export function FileMenu({
   onOpenHtmlPermissions: () => void
   onOpenEncoding: () => void
   onExportPdf: () => void
+  themedPrint: boolean
   onOpenImageExport: () => void
   onShareOriginal: () => void
   onClose: () => void
@@ -108,8 +110,9 @@ export function FileMenu({
       {document.fileType === 'html' && (
         <MenuAction icon={<ShieldCheck size={18} />} label="HTML 权限" onClick={closeThen(onOpenHtmlPermissions)} />
       )}
-      <MenuAction icon={<Type size={18} />} label="编码设置" onClick={closeThen(onOpenEncoding)} />
+      {!isDesktop && <MenuAction icon={<Type size={18} />} label="编码设置" onClick={closeThen(onOpenEncoding)} />}
       <MenuAction icon={<Upload size={18} />} label={exporting ? '导出中...' : '导出 PDF'} onClick={onExportPdf} />
+      {isDesktop && themedPrint && <p className="print-theme-hint">保留主题底色时，请在打印选项中开启「背景图形」。</p>}
       <MenuAction
         icon={<ImageDown size={18} />}
         label={exporting ? '生成中...' : '分享图片'}

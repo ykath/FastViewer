@@ -5,7 +5,7 @@ import { base64ToBytes } from './encoding'
 import type { DocumentRecord } from './document-types'
 import { finishPerformanceSpan, startPerformanceSpan } from './performance-metrics'
 import { decodeDocumentBytes } from './decode-document'
-import { nextThemePreference } from './reader-settings'
+import { nextThemePreference, readerThemeMode } from './reader-settings'
 import type { ThemeMode } from './reader-settings'
 import { desktopDocumentId, desktopPlatform } from './desktop-platform'
 import type { DesktopDirectoryListing, DesktopOpenRequest } from './desktop-platform'
@@ -42,6 +42,7 @@ import {
   inferFileType,
   isArchiveFileName,
   looksLikeHtml,
+  startsWithHtmlDocument,
   readNativeStoredFile,
   resetViewportScroll,
   sameStringRecord,
@@ -63,9 +64,10 @@ import { extractLocalMarkdownImageSources, normalizeResourceKey } from './markdo
 const SettingsPage = lazy(() => import('./SettingsPage'))
 
 function App() {
+  const isDesktop = desktopPlatform.isDesktop()
   const [view, setView] = useState<View>('home')
   const [activeTab, setActiveTab] = useState<HomeTab>('recent')
-  const [documents, setDocuments, documentsHydrated, loadStoredDocument, documentRepository] = usePersistentDocuments()
+  const [documents, setDocuments, documentsHydrated, loadStoredDocument, documentRepository] = usePersistentDocuments(isDesktop)
   const [activeDocumentId, setActiveDocumentId] = useState(documents[0]?.id ?? '')
   const [desktopTabIds, setDesktopTabIds] = useState<string[]>([])
   const [primaryDesktopWindow, setPrimaryDesktopWindow] = useState(false)
@@ -106,16 +108,16 @@ function App() {
   const desktopWatchRef = useRef<{ documentId: string; watchId: string } | null>(null)
   const lastDropRef = useRef({ signature: '', receivedAt: 0, processing: false })
   const settingsRef = useRef(settings)
-  const isDesktop = desktopPlatform.isDesktop()
 
-  const activeDocument = documents.find((doc) => doc.id === activeDocumentId) ?? (isDesktop ? undefined : documents[0])
+  const visibleDocuments = isDesktop ? documents.filter((doc) => doc.fileType === 'markdown') : documents
+  const activeDocument = visibleDocuments.find((doc) => doc.id === activeDocumentId) ?? (isDesktop ? undefined : documents[0])
   const desktopTabs = desktopTabIds.flatMap((id) => {
-    const tab = documents.find((doc) => doc.id === id)
+    const tab = visibleDocuments.find((doc) => doc.id === id)
     return tab ? [tab] : []
   })
   const requestedTheme = settings.themeMode === 'system' ? systemTheme : settings.themeMode
-  const displayTheme = !isDesktop && (requestedTheme === 'warm' || requestedTheme === 'contrast') ? systemTheme : requestedTheme
-  const resolvedTheme: ThemeMode = displayTheme === 'contrast' ? 'dark' : displayTheme === 'warm' ? 'light' : displayTheme
+  const displayTheme = !isDesktop && requestedTheme !== 'light' && requestedTheme !== 'dark' ? systemTheme : requestedTheme
+  const resolvedTheme = readerThemeMode(displayTheme)
 
 
   useEffect(() => {
@@ -270,6 +272,7 @@ function App() {
   }
 
   const openDocument = async (doc: DocumentRecord, options?: { preserveBackStack?: boolean }) => {
+    if (isDesktop && doc.fileType !== 'markdown') return
     const navigation = ++desktopNavigation.current
     if (!options?.preserveBackStack) {
       setReaderBackStack([])
@@ -466,6 +469,10 @@ function App() {
     }
 
     const extension = getExtension(request.fileName)
+    if (extension !== 'zip' && extension !== 'rar' && inferFileType(request.fileName) !== 'markdown') {
+      showError('UNSUPPORTED_TYPE', '当前仅支持 Markdown 文件和 ZIP 文档包。')
+      return
+    }
     if (extension === 'rar') {
       showError('UNSUPPORTED_TYPE', '请转换为 ZIP')
       return
@@ -518,9 +525,9 @@ function App() {
   }
 
   const importArchiveDocuments = async (result: ExternalFileResult): Promise<string | undefined> => {
-    const archiveDocuments = result.documents ?? []
+    const archiveDocuments = (result.documents ?? []).filter((item) => !isDesktop || inferFileType(item.fileName) === 'markdown')
     if (archiveDocuments.length === 0) {
-      showError('NO_VIEWABLE_FILE', '压缩包中没有 Markdown 或 HTML 文件。')
+      showError('NO_VIEWABLE_FILE', isDesktop ? '压缩包中没有 Markdown 文件。' : '压缩包中没有 Markdown 或 HTML 文件。')
       return
     }
 
@@ -528,8 +535,8 @@ function App() {
     const packageId = result.storageId ?? result.sha256 ?? crypto.randomUUID()
     const existingPackage = await documentRepository.getPackage(packageId)
     if (existingPackage) {
-      const existing = documents.find((item) => item.id === existingPackage.lastEntryId)
-        ?? documents.find((item) => item.packageId === packageId)
+      const existing = visibleDocuments.find((item) => item.id === existingPackage.lastEntryId)
+        ?? visibleDocuments.find((item) => item.packageId === packageId)
       if (existing) {
         await openDocument(existing)
         showToast('已打开现有文档包', 'success')
@@ -607,7 +614,7 @@ function App() {
     }
 
     if (records.length === 0) {
-      showError('NO_VIEWABLE_FILE', '压缩包中没有可读取的 Markdown 或 HTML 文件。')
+      showError('NO_VIEWABLE_FILE', isDesktop ? '压缩包中没有可读取的 Markdown 文件。' : '压缩包中没有可读取的 Markdown 或 HTML 文件。')
       return
     }
 
@@ -824,7 +831,7 @@ function App() {
           setPrimaryDesktopWindow(true)
           if (settingsRef.current.desktopRestoreTabs) {
             const session = loadDesktopTabs()
-            const candidates = session.ids.filter((id) => documentsRef.current.some((doc) => doc.id === id))
+            const candidates = session.ids.filter((id) => documentsRef.current.some((doc) => doc.id === id && doc.fileType === 'markdown'))
             setDesktopTabIds(candidates)
             const first = documentsRef.current.find((doc) => doc.id === (candidates.includes(session.active) ? session.active : candidates[0]))
             if (first) await openDocument(first)
@@ -863,8 +870,8 @@ function App() {
   const handlePickedFile = async (file: File) => {
     const startedAt = startPerformanceSpan()
     try {
-      if (!isArchiveFileName(file.name) && !['md', 'markdown', 'mdown', 'html', 'htm', 'xhtml'].includes(getExtension(file.name))) {
-        showError('UNSUPPORTED_TYPE', '当前仅支持 Markdown、HTML、ZIP 和 RAR 文件。')
+      if (!isArchiveFileName(file.name) && (inferFileType(file.name) === 'text' || (isDesktop && inferFileType(file.name) !== 'markdown'))) {
+        showError('UNSUPPORTED_TYPE', isDesktop ? '当前仅支持 Markdown 文件和 ZIP 文档包。' : '当前仅支持 Markdown、HTML、ZIP 和 RAR 文件。')
         return
       }
       if (getExtension(file.name) === 'rar') {
@@ -1041,7 +1048,11 @@ function App() {
       showToast('剪贴板内容为空', 'warning')
       return
     }
-    const html = looksLikeHtml(content)
+    if (isDesktop && startsWithHtmlDocument(content)) {
+      showToast('请粘贴 Markdown 或纯文本。', 'warning')
+      return
+    }
+    const html = !isDesktop && looksLikeHtml(content)
     const suffix = html ? 'html' : 'md'
     const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
     const record = createRecordFromContent({
@@ -1101,7 +1112,7 @@ function App() {
   useEffect(() => {
     if (!documentsHydrated || settings.librarySearchEnabled === false) return undefined
     let cancelled = false
-    void ensureLibraryIndex(documentRepository, isDesktop ? readDesktopIndexText : undefined)
+    void ensureLibraryIndex(documentRepository, isDesktop ? readDesktopIndexText : undefined, { markdownOnly: isDesktop })
       .then(() => { if (!cancelled) refreshSearchIndexBytes() })
       .catch(() => undefined)
     return () => { cancelled = true }
@@ -1253,7 +1264,7 @@ function App() {
   const desktopCommands: DesktopCommand[] = [
     { id: 'file.open', title: '打开文件', keywords: ['open'], shortcut: 'Ctrl+O', run: () => openFilePicker() },
     { id: 'file.open-window', title: '在新窗口打开文件', keywords: ['window', 'new', '新窗口'], shortcut: 'Ctrl+Shift+O', run: () => openFileInNewWindow() },
-    { id: 'document.reload', title: '重新加载当前文件', keywords: ['reload', 'refresh', '同步'], shortcut: 'Ctrl+R', enabled: () => view === 'reader' && Boolean(activeDocument?.sourceUri), run: () => activeDocument ? refreshDesktopDocument(activeDocument.id, 'manual') : undefined },
+    { id: 'document.reload', title: '重新加载当前文件', keywords: ['reload', 'refresh', '同步'], shortcut: 'Ctrl+R', enabled: () => view === 'reader' && Boolean(activeDocument?.sourceUri), run: () => dispatchReaderCommand('reload') },
     { id: 'directory.pin', title: currentDirectory && isDirectoryPinned(pinnedDirectories, currentDirectory.path) ? '取消固定当前目录' : '固定当前目录', keywords: ['folder', 'directory'], enabled: () => Boolean(currentDirectory), run: toggleCurrentDirectoryPin },
     { id: 'document.find', title: '在当前文档中查找', keywords: ['search'], shortcut: 'Ctrl+F', enabled: () => view === 'reader', run: () => dispatchReaderCommand('find') },
     { id: 'document.favorite', title: activeDocument?.isFavorite ? '取消收藏当前文档' : '收藏当前文档', shortcut: 'Ctrl+D', enabled: () => Boolean(activeDocument), run: () => updateActiveDocument({ isFavorite: !activeDocument?.isFavorite }) },
@@ -1421,7 +1432,7 @@ function App() {
         ref={fileInputRef}
         className="visually-hidden"
         type="file"
-        accept=".md,.markdown,.mdown,.html,.htm,.xhtml,.zip,.rar,text/markdown,text/html,application/zip,application/x-zip-compressed,application/vnd.rar,application/x-rar-compressed"
+        accept={isDesktop ? ".md,.markdown,.mdown,.zip,text/markdown,application/zip" : ".md,.markdown,.mdown,.html,.htm,.xhtml,.zip,.rar,text/markdown,text/html,application/zip,application/x-zip-compressed,application/vnd.rar,application/x-rar-compressed"}
         onChange={(event) => {
           const file = event.target.files?.[0]
           if (file) void handlePickedFile(file)
@@ -1442,7 +1453,7 @@ function App() {
             pinnedDirectories={pinnedDirectories}
             onBrowseDirectory={(directory) => { void browsePinnedDirectory(directory) }}
             activeTab={activeTab}
-            documents={documents}
+            documents={visibleDocuments}
             onTabChange={setActiveTab}
             onOpenFile={(document) => {
               setPendingSearch(null)
@@ -1462,12 +1473,12 @@ function App() {
             } : undefined}
             onClearTab={(tab) => {
               if (tab === 'favorite') {
-                persistDocuments((items) => items.map((item) => ({ ...item, isFavorite: false })))
+                persistDocuments((items) => items.map((item) => isDesktop && item.fileType !== 'markdown' ? item : { ...item, isFavorite: false }))
               } else if (tab === 'library') {
-                persistDocuments((items) => items.map((item) => ({ ...item, inLibrary: false })))
+                persistDocuments((items) => items.map((item) => isDesktop && item.fileType !== 'markdown' ? item : { ...item, inLibrary: false }))
               } else {
-                const removable = documents.filter((item) => !item.isFavorite && !item.inLibrary)
-                const remaining = documents.filter((item) => item.isFavorite || item.inLibrary)
+                const removable = visibleDocuments.filter((item) => !item.isFavorite && !item.inLibrary)
+                const remaining = documents.filter((item) => item.isFavorite || item.inLibrary || (isDesktop && item.fileType !== 'markdown'))
                 const remainingStorage = new Set(remaining.flatMap((item) => [item.archiveStorageId, item.resourceStorageId].filter(Boolean)))
                 const removableStorage = new Set(removable.flatMap((item) => [item.archiveStorageId, item.resourceStorageId].filter(Boolean)))
                 removableStorage.forEach((storageId) => {
@@ -1475,12 +1486,13 @@ function App() {
                     void releaseStoredArchive(storageId as string)
                   }
                 })
-                persistDocuments((items) => items.filter((item) => item.isFavorite || item.inLibrary))
+                persistDocuments((items) => items.filter((item) => item.isFavorite || item.inLibrary || (isDesktop && item.fileType !== 'markdown')))
               }
               showToast('已完成批量清理', 'success')
             }}
             onFullTextSearch={settings.librarySearchEnabled === false ? undefined : async (query) => {
-              const rows = await documentRepository.listSearchText()
+              const visibleIds = new Set(visibleDocuments.map((doc) => doc.id))
+              const rows = (await documentRepository.listSearchText()).filter((row) => !isDesktop || visibleIds.has(row.documentId))
               const library = await searchLibrary(query, rows.map((row) => ({
                 documentId: row.documentId,
                 fileName: row.text.split('\n', 1)[0] || row.documentId,
@@ -1530,11 +1542,12 @@ function App() {
             desktopUi={isDesktop ? desktopReaderUi : undefined}
             document={activeDocument}
             packageDocuments={activeDocument.packageId
-              ? documents.filter((item) => item.packageId === activeDocument.packageId)
+              ? visibleDocuments.filter((item) => item.packageId === activeDocument.packageId)
                 .sort(comparePackageDocuments)
               : []}
             settings={settings}
             resolvedTheme={resolvedTheme}
+            displayTheme={displayTheme}
             onBack={handleReaderBack}
             onUpdate={updateActiveDocument}
             onReload={activeDocument.sourceUri ? () => refreshDesktopDocument(activeDocument.id, 'manual') : undefined}
@@ -1560,7 +1573,6 @@ function App() {
             directoryPinned={Boolean(currentDirectory && isDirectoryPinned(pinnedDirectories, currentDirectory.path))}
             onToggleDirectoryPin={toggleCurrentDirectoryPin}
             onOpenDirectoryDocument={(path) => { void openDirectoryDocument(path) }}
-            onOpenDirectoryDocumentInNewWindow={(path) => { void openDirectoryInNewWindow(path) }}
             onDirectorySortModeChange={setDirectorySortMode}
           />
         )}
@@ -1575,7 +1587,7 @@ function App() {
               onSetSettings={setSettings}
               searchIndexBytes={searchIndexBytes}
               onRebuildSearchIndex={() => {
-                void ensureLibraryIndex(documentRepository, isDesktop ? readDesktopIndexText : undefined, { rebuild: true })
+                void ensureLibraryIndex(documentRepository, isDesktop ? readDesktopIndexText : undefined, { rebuild: true, markdownOnly: isDesktop })
                   .then(() => {
                     refreshSearchIndexBytes()
                     showToast('全文索引已重建', 'success')
@@ -1659,6 +1671,7 @@ function App() {
       {pasteDraft !== null && (
         <PasteOpenDialog
           value={pasteDraft}
+          markdownOnly={isDesktop}
           onChange={setPasteDraft}
           onCancel={() => setPasteDraft(null)}
           onConfirm={confirmPasteOpen}

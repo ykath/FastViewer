@@ -21,13 +21,13 @@ export function isLibraryIndexEnabled() {
 export async function ensureLibraryIndex(
   repository: SearchRepository,
   readDesktop?: (path: string) => Promise<string>,
-  options?: { rebuild?: boolean },
+  options?: { rebuild?: boolean; markdownOnly?: boolean },
 ) {
   if (!options?.rebuild && !libraryIndexEnabled) return 0
   const existing = options?.rebuild
     ? new Set<string>()
     : new Set((await repository.listSearchText()).map((row) => row.documentId))
-  const missing = (await repository.listDocuments()).filter((document) => !existing.has(document.id))
+  const missing = (await repository.listDocuments()).filter((document) => (!options?.markdownOnly || document.fileType === 'markdown') && !existing.has(document.id))
   if (missing.length === 0) return 0
   const { task } = backgroundTasks.begin('library-index', options?.rebuild ? '正在重建全文索引' : '正在补建全文索引')
   try {

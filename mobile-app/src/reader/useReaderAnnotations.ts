@@ -14,6 +14,7 @@ import { desktopPlatform } from '../desktop-platform'
 import type { DocumentRecord } from '../document-types'
 import type { HeadingItem } from '../html-processing'
 import { findActiveHeading } from './export-capture'
+import { cloneReaderSelection } from './selection-copy'
 
 export function useReaderAnnotations({
   document,
@@ -22,6 +23,7 @@ export function useReaderAnnotations({
   scrollRef,
   iframeRef,
   contentRevision,
+  documentRevision,
   renderPlainText,
   activeHeadingId,
   annotations,
@@ -42,6 +44,7 @@ export function useReaderAnnotations({
   scrollRef: RefObject<HTMLElement | null>
   iframeRef: RefObject<HTMLIFrameElement | null>
   contentRevision: string
+  documentRevision: string
   renderPlainText: string
   activeHeadingId: string
   annotations: DocumentAnnotation[]
@@ -78,28 +81,35 @@ export function useReaderAnnotations({
   }, [annotationRenderTick, annotations, contentRef, document.content, document.fileType, readerMode])
 
   const readReaderSelection = useCallback((): ReaderSelectionAction | null => {
-    if (document.fileType !== 'markdown' || readerMode !== 'rendered' || !contentRef.current || !contentRevision) return null
-    const progressiveText = contentRef.current.classList.contains('progressive-markdown') ? renderPlainText : undefined
-    const anchor = captureSelectionAnchor(contentRef.current, contentRevision, activeHeadingId || undefined, progressiveText)
+    const root = contentRef.current
+    if (document.fileType !== 'markdown' || readerMode !== 'rendered' || !root) return null
+    const desktop = desktopPlatform.isDesktop()
+    const progressiveText = root.classList.contains('progressive-markdown') ? renderPlainText : undefined
+    const anchor = contentRevision ? captureSelectionAnchor(root, contentRevision, activeHeadingId || undefined, progressiveText) : null
     const selection = window.getSelection()
-    if (!anchor || !selection || selection.rangeCount === 0) {
+    if ((!desktop && !anchor) || !selection || selection.isCollapsed || selection.rangeCount === 0) {
       return null
     }
-    const overlaps = annotations.some((item) => item.status === 'active'
+    const range = selection.getRangeAt(0)
+    if (!root.contains(range.commonAncestorContainer)) return null
+    const overlaps = anchor && annotations.some((item) => item.status === 'active'
       && item.kind !== 'bookmark'
       && anchor.start < item.anchor.end
       && anchor.end > item.anchor.start)
-    if (overlaps) {
+    if (overlaps && !desktop) {
       onShowToast('所选文字与已有批注重叠', 'warning')
       return null
     }
-    const rect = selection.getRangeAt(0).getBoundingClientRect()
+    const rect = range.getBoundingClientRect()
+    const side = desktop ? 152 : 88
     return {
-      anchor,
-      x: clamp(rect.left + rect.width / 2, 88, window.innerWidth - 88),
-      y: Math.max(68, rect.top - 12),
+      anchor: overlaps ? null : anchor,
+      copySnapshot: desktop ? cloneReaderSelection(root, range) : undefined,
+      documentRevision,
+      x: clamp(rect.left + rect.width / 2, side, window.innerWidth - side),
+      y: Math.max(98, rect.top - 12),
     }
-  }, [activeHeadingId, annotations, contentRef, contentRevision, document.fileType, onShowToast, readerMode, renderPlainText])
+  }, [activeHeadingId, annotations, contentRef, contentRevision, documentRevision, document.fileType, onShowToast, readerMode, renderPlainText])
 
   const captureReaderSelection = () => {
     if (Capacitor.isNativePlatform()) {
@@ -110,7 +120,7 @@ export function useReaderAnnotations({
   }
 
   const saveSelectionAnnotation = useCallback(async (kind: 'highlight' | 'note', action = selectionAction, color: AnnotationColor = 'yellow') => {
-    if (!action) return
+    if (!action?.anchor) return
     let note: string | undefined
     if (kind === 'note') {
       const value = await askNote('输入批注（最多 2000 字）', '')
@@ -138,7 +148,7 @@ export function useReaderAnnotations({
 
   const highlightCurrentSelection = async (color: AnnotationColor = 'yellow') => {
     const current = readReaderSelection()
-    if (!current) {
+    if (!current?.anchor) {
       onShowToast('请先选择要高亮的文字', 'warning')
       return
     }
@@ -148,7 +158,7 @@ export function useReaderAnnotations({
   const handleNativeSelectionAction = useCallback((action: NativeSelectionAction) => {
     setReaderToolsOpen(false)
     const currentSelection = readReaderSelection()
-    if (!currentSelection) {
+    if (!currentSelection?.anchor) {
       onShowToast('未能读取所选文字，请重新选择', 'warning')
       return
     }

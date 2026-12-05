@@ -2,23 +2,24 @@ import { Check, Copy, Maximize2, Minus, Plus, X } from 'lucide-react'
 import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type React from 'react'
 import { createPortal } from 'react-dom'
-import type { DiagramStyle, ThemeMode } from './reader-settings'
+import type { DiagramStyle, ReaderTheme } from './reader-settings'
 import { renderMermaidSvg } from './mermaid-renderer'
+import type { DiagramKind } from './mermaid-renderer'
 import { EagerMermaidContext } from './mermaid-context'
 import { readSvgDimensions } from './mermaid-image'
 
 type MermaidDiagramProps = {
   source: string
-  themeMode: ThemeMode
+  themeMode: ReaderTheme
   diagramStyle: DiagramStyle
 }
 
 type DiagramState =
   | { status: 'loading' }
-  | { status: 'ready'; svg: string; appearance: 'refined' | 'original' | 'fallback' }
+  | { status: 'ready'; svg: string; kind: DiagramKind; appearance: 'refined' | 'original' | 'fallback' }
   | { status: 'error'; message: string }
 
-let renderQueue: Promise<void> = Promise.resolve()
+const diagramTitles: Record<DiagramKind, string> = { flowchart: '流程图', sequence: '时序图', state: '状态图', other: '图表' }
 
 export default function MermaidDiagram({ source, themeMode, diagramStyle }: MermaidDiagramProps) {
   const eager = useContext(EagerMermaidContext)
@@ -30,6 +31,7 @@ export default function MermaidDiagram({ source, themeMode, diagramStyle }: Merm
   const [viewerOpen, setViewerOpen] = useState(false)
   const svg = state.status === 'ready' ? state.svg : undefined
   const svgMarkup = useMemo(() => ({ __html: svg ?? '' }), [svg])
+  const diagramTitle = state.status === 'ready' ? diagramTitles[state.kind] : '图表'
   const diagramId = `mermaid-${reactId.replace(/[^a-zA-Z0-9_-]/g, '')}`
 
   useEffect(() => {
@@ -79,10 +81,10 @@ export default function MermaidDiagram({ source, themeMode, diagramStyle }: Merm
     const renderHost = renderHostRef.current
     setState({ status: 'loading' })
 
-    const renderTask = renderQueue.then(async () => {
+    const render = async () => {
       if (!renderHost || cancelled) return
       try {
-        const result = await renderMermaidSvg(source, themeMode, diagramStyle, diagramId, renderHost)
+        const result = await renderMermaidSvg(source, themeMode, diagramStyle, diagramId, renderHost, () => cancelled)
         if (!cancelled) setState({ status: 'ready', ...result })
       } catch (error) {
         if (!cancelled) {
@@ -94,9 +96,9 @@ export default function MermaidDiagram({ source, themeMode, diagramStyle }: Merm
       } finally {
         renderHost.replaceChildren()
       }
-    })
+    }
 
-    renderQueue = renderTask.catch(() => undefined)
+    void render()
     return () => {
       cancelled = true
     }
@@ -115,47 +117,52 @@ export default function MermaidDiagram({ source, themeMode, diagramStyle }: Merm
       className="mermaid-diagram"
       data-search-exclude="true"
       data-mermaid-source={source}
+      data-diagram-kind={state.status === 'ready' ? state.kind : undefined}
       data-diagram-appearance={state.status === 'ready' ? state.appearance : undefined}
       data-render-status={!eligible ? 'pending' : state.status}
     >
       <div ref={renderHostRef} className="mermaid-render-host" aria-hidden="true" />
-      {!eligible && <div className="mermaid-status" role="status">流程图将在接近视口时绘制</div>}
+      {!eligible && <div className="mermaid-status" role="status">图表将在接近视口时绘制</div>}
       {eligible && state.status === 'loading' && (
-        <div className="mermaid-status" role="status">正在绘制流程图...</div>
+        <div className="mermaid-status" role="status">正在绘制图表...</div>
       )}
-      {state.status === 'ready' && (
+      {state.status === 'ready' && (<>
+        <div className="mermaid-actions" data-reader-control data-html2canvas-ignore="true">
+          <button type="button" onClick={() => setViewerOpen(true)}>查看大图</button>
+        </div>
         <div
           className="mermaid-svg"
           role="img"
-          aria-label="Mermaid 流程图"
+          aria-label={`Mermaid ${diagramTitle}`}
           title="双击放大查看"
           onClick={(event) => event.stopPropagation()}
           onDoubleClick={openViewer}
           dangerouslySetInnerHTML={svgMarkup}
         />
-      )}
+      </>)}
       {state.status === 'ready' && state.appearance === 'fallback' && (
         <p className="mermaid-fallback" role="status">已使用原始样式显示此图</p>
       )}
       {state.status === 'error' && (
         <div className="mermaid-error" role="alert">
-          <strong>流程图绘制失败</strong>
+          <strong>图表绘制失败</strong>
           <span>{state.message}</span>
           <pre><code>{source}</code></pre>
         </div>
       )}
     </figure>
     {viewerOpen && state.status === 'ready' && createPortal(
-      <MermaidZoomViewer svg={state.svg} onClose={() => setViewerOpen(false)} />,
+      <MermaidZoomViewer svg={state.svg} title={diagramTitle} onClose={() => setViewerOpen(false)} />,
       document.body,
     )}
   </>)
 }
 
-function MermaidZoomViewer({ svg, onClose }: { svg: string; onClose: () => void }) {
+function MermaidZoomViewer({ svg, title, onClose }: { svg: string; title: string; onClose: () => void }) {
   const viewerId = useId().replace(/[^a-zA-Z0-9_-]/g, '')
   const viewerSvg = useMemo(() => namespaceSvg(svg, `zoom-${viewerId}-`), [svg, viewerId])
-  const aspectRatio = useMemo(() => readSvgAspectRatio(svg), [svg])
+  const naturalSize = useMemo(() => readSvgDimensions(svg), [svg])
+  const [actualSize, setActualSize] = useState(false)
   const [viewport, setViewport] = useState(() => ({
     width: typeof window === 'undefined' ? 1280 : window.innerWidth,
     height: typeof window === 'undefined' ? 720 : window.innerHeight,
@@ -168,9 +175,10 @@ function MermaidZoomViewer({ svg, onClose }: { svg: string; onClose: () => void 
   const closeButtonRef = useRef<HTMLButtonElement>(null)
   const dragRef = useRef({ active: false, pointerId: -1, startX: 0, startY: 0, originX: 0, originY: 0 })
   const fitSize = useMemo(
-    () => fitSvgIntoViewport(aspectRatio, viewport.width, viewport.height),
-    [aspectRatio, viewport.height, viewport.width],
+    () => fitSvgIntoViewport(naturalSize.width / naturalSize.height, viewport.width, viewport.height),
+    [naturalSize, viewport.height, viewport.width],
   )
+  const size = actualSize ? naturalSize : fitSize
 
   const copyDiagramImage = useCallback(async () => {
     if (copyState === 'copying') return
@@ -229,8 +237,18 @@ function MermaidZoomViewer({ svg, onClose }: { svg: string; onClose: () => void 
   }, [])
 
   const resetView = () => {
+    setActualSize(false)
     setScale(1)
     setOffset({ x: 0, y: 0 })
+  }
+
+  const showActualSize = () => {
+    setActualSize(true)
+    setScale(1)
+    setOffset({
+      x: Math.max(0, (naturalSize.width - Math.max(240, viewport.width - 84)) / 2),
+      y: Math.max(0, (naturalSize.height - Math.max(180, viewport.height - 170)) / 2),
+    })
   }
 
   const finishDrag = (event: React.PointerEvent<HTMLDivElement>) => {
@@ -253,23 +271,24 @@ function MermaidZoomViewer({ svg, onClose }: { svg: string; onClose: () => void 
       onDoubleClick={(event) => event.stopPropagation()}
     >
       <header className="mermaid-zoom-toolbar">
-        <strong>流程图查看器</strong>
+        <strong>{title}查看器</strong>
         <div className="mermaid-zoom-actions" aria-label="缩放操作">
-          <button type="button" onClick={() => setScale((value) => clampScale(value - 0.25))} aria-label="缩小流程图"><Minus size={17} /></button>
+          <button type="button" onClick={() => setScale((value) => clampScale(value - 0.25))} aria-label={`缩小${title}`}><Minus size={17} /></button>
           <output aria-label="当前缩放比例">{Math.round(scale * 100)}%</output>
-          <button type="button" onClick={() => setScale((value) => clampScale(value + 0.25))} aria-label="放大流程图"><Plus size={17} /></button>
+          <button type="button" onClick={() => setScale((value) => clampScale(value + 0.25))} aria-label={`放大${title}`}><Plus size={17} /></button>
           <button type="button" onClick={resetView}><Maximize2 size={16} />适应窗口</button>
+          <button type="button" onClick={showActualSize}>原始尺寸</button>
           <button
             type="button"
             className={copyState === 'copied' ? 'success' : ''}
             disabled={copyState === 'copying'}
             onClick={() => { void copyDiagramImage() }}
-            aria-label="复制流程图图像"
+            aria-label={`复制${title}图像`}
           >
             {copyState === 'copied' ? <Check size={16} /> : <Copy size={16} />}
             {copyState === 'copying' ? '复制中...' : copyState === 'copied' ? '已复制' : '复制图像'}
           </button>
-          <button ref={closeButtonRef} type="button" onClick={onClose} aria-label="关闭流程图查看器"><X size={18} /></button>
+          <button ref={closeButtonRef} type="button" onClick={onClose} aria-label={`关闭${title}查看器`}><X size={18} /></button>
         </div>
       </header>
       <div
@@ -304,10 +323,10 @@ function MermaidZoomViewer({ svg, onClose }: { svg: string; onClose: () => void 
         <div
           className="mermaid-zoom-image"
           role="img"
-          aria-label="放大的 Mermaid 流程图"
+          aria-label={`放大的 Mermaid ${title}`}
           style={{
-            width: `${fitSize.width}px`,
-            height: `${fitSize.height}px`,
+            width: `${size.width}px`,
+            height: `${size.height}px`,
             transform: `translate(${offset.x}px, ${offset.y}px) scale(${scale})`,
           }}
           dangerouslySetInnerHTML={{ __html: viewerSvg }}
@@ -324,7 +343,7 @@ async function renderSvgToPngBlob(svg: string, background: string) {
   const parser = new DOMParser()
   const svgDocument = parser.parseFromString(svg, 'image/svg+xml')
   const root = svgDocument.documentElement
-  if (root.nodeName.toLowerCase() === 'parsererror') throw new Error('无法解析流程图图像')
+  if (root.nodeName.toLowerCase() === 'parsererror') throw new Error('无法解析 Mermaid 图像')
   replaceForeignObjectLabels(svgDocument)
 
   const { width, height } = readSvgDimensions(svg)
@@ -396,18 +415,13 @@ function loadClipboardImage(source: string) {
     const image = new Image()
     image.crossOrigin = 'anonymous'
     image.onload = () => resolve(image)
-    image.onerror = () => reject(new Error('无法加载流程图图像'))
+    image.onerror = () => reject(new Error('无法加载 Mermaid 图像'))
     image.src = source
   })
 }
 
 function clampScale(value: number) {
   return Math.min(5, Math.max(0.5, value))
-}
-
-function readSvgAspectRatio(svg: string) {
-  const { width, height } = readSvgDimensions(svg)
-  return width / height
 }
 
 function fitSvgIntoViewport(aspectRatio: number, viewportWidth: number, viewportHeight: number) {

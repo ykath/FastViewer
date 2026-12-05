@@ -139,7 +139,9 @@ export const FastViewerFiles = registerPlugin<FastViewerFilesPlugin>('FastViewer
 export type NativeSelectionAction = 'highlight' | 'note' | 'card'
 
 export type ReaderSelectionAction = {
-  anchor: AnnotationAnchor
+  anchor: AnnotationAnchor | null
+  copySnapshot?: HTMLElement
+  documentRevision: string
   x: number
   y: number
 }

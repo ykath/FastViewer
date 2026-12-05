@@ -1,5 +1,5 @@
 import { type FileOpenError, type FileOpenErrorCode, type HomeTab, type View } from '../app/types'
-import { directoryFileDetails, looksLikeHtml } from '../app/records'
+import { directoryFileDetails, looksLikeHtml, startsWithHtmlDocument } from '../app/records'
 import { AlertCircle, BookOpen, Command, FileText, FolderOpen, Home, Loader2, Settings, X } from 'lucide-react'
 import React, { useMemo } from 'react'
 import type { HtmlRenderInfo } from '../html-processing'
@@ -254,7 +254,7 @@ export function DirectoryBrowserPopover({ listing, activeDocumentPath, sortMode,
       </header>
       <DirectorySortControl value={sortMode} onChange={onSortModeChange} />
       <div className="directory-browser-files">
-        {listing.files.length === 0 && <p className="sheet-empty">目录中没有 Markdown 或 HTML 文档。</p>}
+        {listing.files.length === 0 && <p className="sheet-empty">目录中没有 Markdown 文档。</p>}
         {sortedFiles.map((file) => {
           const selected = file.path.replace(/\\/g, '/').toLocaleLowerCase() === activePath
           return (
@@ -343,7 +343,7 @@ export function Sheet({
 }) {
   return (
     <div className="sheet-backdrop" role="presentation" onClick={onClose}>
-      <section className="sheet" role="dialog" aria-modal="true" onClick={(event) => event.stopPropagation()}>
+      <section className="sheet" role="dialog" aria-modal="true" aria-label={title} onClick={(event) => event.stopPropagation()}>
         <header className="sheet-header">
           <h2>{title}</h2>
           <button className="icon-button" type="button" onClick={onClose} aria-label="关闭">
@@ -358,23 +358,26 @@ export function Sheet({
 
 export function PasteOpenDialog({
   value,
+  markdownOnly = false,
   onChange,
   onCancel,
   onConfirm,
 }: {
   value: string
+  markdownOnly?: boolean
   onChange: (value: string) => void
   onCancel: () => void
   onConfirm: () => void
 }) {
-  const html = looksLikeHtml(value)
+  const html = !markdownOnly && looksLikeHtml(value)
+  const unsupported = markdownOnly && startsWithHtmlDocument(value)
   return (
     <div className="sheet-backdrop" role="presentation" onClick={onCancel}>
       <section className="sheet paste-sheet" role="dialog" aria-modal="true" onClick={(event) => event.stopPropagation()}>
         <header className="sheet-header">
           <div>
             <h2>粘贴打开</h2>
-            <p className="paste-detection">检测为 {html ? 'HTML' : 'Markdown / 纯文本'} · {value.length.toLocaleString()} 字符</p>
+            <p className="paste-detection">{unsupported ? '请粘贴 Markdown 或纯文本' : `检测为 ${html ? 'HTML' : 'Markdown / 纯文本'}`} · {value.length.toLocaleString()} 字符</p>
           </div>
           <button className="icon-button" type="button" onClick={onCancel} aria-label="关闭">
             <X size={18} />
@@ -384,14 +387,14 @@ export function PasteOpenDialog({
           className="paste-input"
           value={value}
           autoFocus
-          placeholder="在这里粘贴 Markdown 或 HTML 内容"
+          placeholder={markdownOnly ? "在这里粘贴 Markdown 内容" : "在这里粘贴 Markdown 或 HTML 内容"}
           onChange={(event) => onChange(event.target.value)}
         />
         {html && (
           <p className="sheet-description">HTML 将在严格沙盒中打开，脚本和外部资源默认禁用。</p>
         )}
         <div className="error-actions">
-          <button className="primary-action compact" type="button" disabled={!value.trim()} onClick={onConfirm}>打开</button>
+          <button className="primary-action compact" type="button" disabled={unsupported || !value.trim()} onClick={onConfirm}>打开</button>
           <button className="secondary-action compact" type="button" onClick={onCancel}>取消</button>
         </div>
       </section>

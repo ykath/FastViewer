@@ -19,7 +19,7 @@ import { defaultHandlers } from 'mdast-util-to-hast'
 import type { PluggableList } from 'unified'
 import MarkdownVideo from './MarkdownVideo'
 import { isVideoPath, normalizeArchiveResourcePath, normalizeMarkdownVideoHtml, parseMarkdownVideoPayload } from './markdown-media'
-import type { DiagramStyle, ThemeMode } from './reader-settings'
+import type { DiagramStyle, ReaderTheme } from './reader-settings'
 import { buildRenderPlan, createRenderPlan, reconcileRenderPlans } from './render-plan'
 import type { RenderBlock, RenderPlan } from './render-plan'
 import { allocateMarkdownHeadingId, classifyMarkdownLink } from './html-processing'
@@ -32,7 +32,7 @@ type MarkdownReaderProps = {
   documentPath?: string
   resources?: Record<string, string>
   contentRef: React.RefObject<HTMLElement | null>
-  themeMode: ThemeMode
+  themeMode: ReaderTheme
   diagramStyle?: DiagramStyle
   onOpenExternalLink?: (url: string) => void
   onOpenDocumentLink?: (href: string, options?: { newWindow?: boolean }) => void
@@ -185,7 +185,7 @@ export default memo(MarkdownReader, (previous, next) => {
 function createMarkdownComponents(
   documentPath: string | undefined,
   resources: Record<string, string> | undefined,
-  themeMode: ThemeMode,
+  themeMode: ReaderTheme,
   diagramStyle: DiagramStyle,
   headingCountsRef: { current: Map<string, number> },
   onOpenExternalLink?: (url: string) => void,
@@ -304,7 +304,7 @@ const ProgressiveBlock = memo(function ProgressiveBlock({
   eagerMermaid: boolean
   documentPath?: string
   resources?: Record<string, string>
-  themeMode: ThemeMode
+  themeMode: ReaderTheme
   diagramStyle?: DiagramStyle
   onOpenExternalLink?: (url: string) => void
   onOpenDocumentLink?: (href: string, options?: { newWindow?: boolean }) => void

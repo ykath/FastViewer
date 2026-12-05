@@ -15,13 +15,14 @@ use std::path::PathBuf;
 use zip::ZipWriter;
 use tauri::Manager;
 
+use crate::MARKDOWN_EXTENSIONS;
+
 pub const MAX_ARCHIVE_ENTRIES: usize = 1000;
 pub const MAX_ARCHIVE_DEPTH: usize = 20;
 pub const MAX_ARCHIVE_ENTRY_BYTES: u64 = 20 * 1024 * 1024;
 pub const MAX_ARCHIVE_TOTAL_BYTES: u64 = 200 * 1024 * 1024;
 pub const MAX_ARCHIVE_RATIO: u64 = 100;
 const COMPLETE_MARKER: &str = ".complete";
-const VIEWABLE_EXTENSIONS: &[&str] = &["md", "markdown", "mdown", "html", "htm", "xhtml"];
 
 #[derive(Clone, Debug)]
 pub struct ArchiveLimits {
@@ -119,7 +120,8 @@ pub fn import_zip_into(
         return Err("压缩包目录越界".to_string());
     }
     let marker = destination.join(COMPLETE_MARKER);
-    if !marker.is_file() {
+    let cached = marker.is_file();
+    if !cached {
         if destination.exists() {
             fs::remove_dir_all(&destination).map_err(|_| "无法清理未完成的解压目录".to_string())?;
         }
@@ -132,8 +134,10 @@ pub fn import_zip_into(
     }
     let mut documents = collect_viewable(&destination)?;
     if documents.is_empty() {
-        let _ = fs::remove_dir_all(&destination);
-        return Err("压缩包中没有可读取的 Markdown 或 HTML 文件。".to_string());
+        if !cached {
+            let _ = fs::remove_dir_all(&destination);
+        }
+        return Err("压缩包中没有可读取的 Markdown 文件。".to_string());
     }
     documents.sort_by(|left, right| document_rank(&left.relative_path).cmp(&document_rank(&right.relative_path))
         .then_with(|| left.relative_path.cmp(&right.relative_path)));
@@ -244,7 +248,7 @@ fn walk_viewable(root: &Path, current: &Path, documents: &mut Vec<ImportedZipDoc
             continue;
         }
         let name = path.file_name().and_then(|value| value.to_str()).unwrap_or_default();
-        if !VIEWABLE_EXTENSIONS.contains(&extension_of(name).as_deref().unwrap_or("")) {
+        if !MARKDOWN_EXTENSIONS.contains(&extension_of(name).as_deref().unwrap_or("")) {
             continue;
         }
         let relative = path.strip_prefix(root).map_err(|_| "压缩包路径不安全".to_string())?;
@@ -311,16 +315,30 @@ mod tests {
     fn extracts_viewable_files_and_reuses_completed_cache() {
         let root = temp_root();
         let zip_path = root.join("docs.zip");
-        write_test_zip(&zip_path, &[("notes/chapter.md", b"# chapter"), ("readme.md", b"# readme"), ("pic.png", b"png")]).unwrap();
+        write_test_zip(&zip_path, &[("notes/chapter.md", b"# chapter"), ("readme.md", b"# readme"), ("pic.png", b"png"), ("old.HTML", b"<p>old</p>")]).unwrap();
         let archives = root.join("archives");
         fs::create_dir_all(&archives).unwrap();
         let cancel = AtomicBool::new(false);
         let imported = import_zip_into(&zip_path, &archives, &ArchiveLimits::default(), &cancel).unwrap();
         assert_eq!(imported.documents[0].relative_path, "readme.md");
         assert!(imported.documents.iter().any(|item| item.relative_path == "notes/chapter.md"));
-        assert!(!imported.documents.iter().any(|item| item.relative_path.ends_with(".png")));
+        assert_eq!(imported.documents.len(), 2);
+        assert!(archives.join(&imported.storage_id).join("pic.png").is_file());
         let again = import_zip_into(&zip_path, &archives, &ArchiveLimits::default(), &cancel).unwrap();
         assert_eq!(imported.storage_id, again.storage_id);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn zip_with_only_legacy_html_shows_no_markdown_error() {
+        let root = temp_root();
+        let zip_path = root.join("legacy.zip");
+        write_test_zip(&zip_path, &[("note.htm", b"<p>legacy</p>")]).unwrap();
+        let archives = root.join("archives");
+        fs::create_dir_all(&archives).unwrap();
+        let error = import_zip_into(&zip_path, &archives, &ArchiveLimits::default(), &AtomicBool::new(false)).unwrap_err();
+        assert!(error.contains("没有可读取的 Markdown"));
+        assert_eq!(fs::read_dir(&archives).unwrap().count(), 0);
         fs::remove_dir_all(root).unwrap();
     }
 

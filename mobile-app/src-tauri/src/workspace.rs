@@ -17,10 +17,9 @@ use std::{
 use tauri::{Emitter, Manager};
 use walkdir::{DirEntry, WalkDir};
 
-use crate::{allow_request, validate_open_path, DesktopOpenRequest};
+use crate::{allow_request, validate_open_path, DesktopOpenRequest, MARKDOWN_EXTENSIONS};
 
 const DEFAULT_EXCLUSIONS: &[&str] = &[".git", ".svn", "node_modules", "target", "dist", "build"];
-const SUPPORTED_DOCUMENT_EXTENSIONS: &[&str] = &["md", "markdown", "mdown", "html", "htm", "xhtml"];
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -288,7 +287,7 @@ fn is_supported_document(path: &Path) -> bool {
     path.extension()
         .and_then(|value| value.to_str())
         .map(str::to_ascii_lowercase)
-        .is_some_and(|value| SUPPORTED_DOCUMENT_EXTENSIONS.contains(&value.as_str()))
+        .is_some_and(|value| MARKDOWN_EXTENSIONS.contains(&value.as_str()))
 }
 
 fn is_excluded(entry: &DirEntry, workspace: &RegisteredWorkspace) -> bool {
@@ -643,36 +642,6 @@ fn markdown_plain_text(content: &str) -> (String, String) {
     (title, text)
 }
 
-fn html_plain_text(content: &str) -> (String, String) {
-    let lower = content.to_lowercase();
-    let title = lower
-        .find("<title")
-        .and_then(|start| lower[start..].find('>').map(|offset| start + offset + 1))
-        .and_then(|start| {
-            lower[start..]
-                .find("</title>")
-                .map(|offset| content[start..start + offset].trim().to_string())
-        })
-        .unwrap_or_default();
-    let mut text = String::with_capacity(content.len());
-    let mut in_tag = false;
-    for character in content.chars() {
-        match character {
-            '<' => {
-                in_tag = true;
-                text.push(' ');
-            }
-            '>' => {
-                in_tag = false;
-                text.push(' ');
-            }
-            _ if !in_tag => text.push(character),
-            _ => {}
-        }
-    }
-    (title, text)
-}
-
 fn file_fingerprint(bytes: &[u8]) -> String {
     hex::encode(Sha256::digest(bytes))
 }
@@ -752,17 +721,7 @@ fn scan_workspace(
             Err(_) => continue,
         };
         let content = decode_text(&bytes);
-        let extension = entry
-            .path()
-            .extension()
-            .and_then(|value| value.to_str())
-            .unwrap_or_default()
-            .to_ascii_lowercase();
-        let (mut title, text_content) = if ["html", "htm", "xhtml"].contains(&extension.as_str()) {
-            html_plain_text(&content)
-        } else {
-            markdown_plain_text(&content)
-        };
+        let (mut title, text_content) = markdown_plain_text(&content);
         let file_name = entry.file_name().to_string_lossy().into_owned();
         if title.trim().is_empty() {
             title = file_name.clone();
@@ -904,11 +863,15 @@ pub async fn search_workspace(
         values.push(Box::new(format!("\"{}\"", query.replace('"', "\"\""))));
         values.extend(workspace_ids.iter().cloned().map(|value| Box::new(value) as Box<dyn rusqlite::ToSql>));
         values.push(Box::new(limit as i64));
+        // Filter old index rows immediately, including while a workspace rescan is pending.
+        let markdown_only = MARKDOWN_EXTENSIONS.iter()
+            .map(|extension| format!("lower(d.relative_path) GLOB '*.{extension}'"))
+            .collect::<Vec<_>>().join(" OR ");
         let sql = if query.chars().count() >= 3 {
-            format!("SELECT d.workspace_id,d.relative_path,d.file_name,d.title,d.text_content,snippet(documents_fts,2,'','','…',24),bm25(documents_fts) FROM documents_fts JOIN documents d ON d.id=documents_fts.rowid WHERE documents_fts MATCH ?1 AND d.workspace_id IN ({placeholders}) ORDER BY bm25(documents_fts) LIMIT ?{}", workspace_ids.len() + 2)
+            format!("SELECT d.workspace_id,d.relative_path,d.file_name,d.title,d.text_content,snippet(documents_fts,2,'','','…',24),bm25(documents_fts) FROM documents_fts JOIN documents d ON d.id=documents_fts.rowid WHERE documents_fts MATCH ?1 AND d.workspace_id IN ({placeholders}) AND ({markdown_only}) ORDER BY bm25(documents_fts) LIMIT ?{}", workspace_ids.len() + 2)
         } else {
             values[0] = Box::new(format!("%{}%", query));
-            format!("SELECT workspace_id,relative_path,file_name,title,text_content,substr(text_content,1,240),0.0 FROM documents WHERE (file_name LIKE ?1 OR title LIKE ?1 OR text_content LIKE ?1) AND workspace_id IN ({placeholders}) LIMIT ?{}", workspace_ids.len() + 2)
+            format!("SELECT workspace_id,relative_path,file_name,title,text_content,substr(text_content,1,240),0.0 FROM documents d WHERE (file_name LIKE ?1 OR title LIKE ?1 OR text_content LIKE ?1) AND workspace_id IN ({placeholders}) AND ({markdown_only}) LIMIT ?{}", workspace_ids.len() + 2)
         };
         let references = values.iter().map(|value| value.as_ref()).collect::<Vec<_>>();
         let mut statement = connection.prepare(&sql).map_err(|error| format!("无法准备工作区搜索：{error}"))?;

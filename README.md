@@ -1,6 +1,6 @@
 # 轻页（LightPage）
 
-轻页是一款本地优先的 Markdown / HTML 阅读器，面向 Android 与 Windows。它适合快速打开来自聊天、邮件、文件管理器或本地目录的文档，在不上传正文的前提下完成阅读、搜索、批注、收藏和导出。
+轻页是一款本地优先的阅读器，Windows 支持 Markdown，Android 支持 Markdown 和 HTML。它适合快速打开来自聊天、邮件、文件管理器或本地目录的文档，在不上传正文的前提下完成阅读、搜索、批注、收藏和导出。
 
 ![轻页界面](mobile-app/src/assets/hero.png)
 
@@ -10,23 +10,19 @@ Windows 2.0 在 `windows/main` 开发，Android 在 `main` 独立维护。公开
 
 | 平台 | 当前源码版本 | 最新公开 Release | 说明 |
 | --- | --- | --- | --- |
-| Windows x64 | **2.0.0** | **v1.6.5** | Windows 分支构建安装版、便携版和 SHA-256 校验文件 |
+| Windows x64 | **2.0.0** | **windows-v2.0.0** | Windows x64 安装包 |
 | Android | 以 `main` 为准 | **v1.6.1** | Android 公开版为正式证书签名 APK |
 
-> `v1.6.5` 发布 Windows 构建；Android 请下载 `v1.6.1` 中的 APK。从调试证书安装的旧版本升级到正式签名 APK 时，需要先卸载再安装。
+> Windows 请下载 2.0.0 安装包，Android 请下载 v1.6.1 中的 APK。从调试证书安装的旧版本升级到正式签名 APK 时，需要先卸载再安装。
 
 ## 下载
 
 请从项目的 [GitHub Releases](https://github.com/ykath/FastViewer/releases) 下载，避免使用来源不明的安装文件。
 
-### Windows 1.6.5
+### Windows 2.0.0
 
-[前往 Windows v1.6.5 发布页](https://github.com/ykath/FastViewer/releases/tag/v1.6.5)：
-
-- [安装版：LightPage_1.6.5_windows-x64-setup.exe](https://github.com/ykath/FastViewer/releases/download/v1.6.5/LightPage_1.6.5_windows-x64-setup.exe)
-- [便携版：LightPage_1.6.5_windows-x64.exe](https://github.com/ykath/FastViewer/releases/download/v1.6.5/LightPage_1.6.5_windows-x64.exe)
-
-推荐普通用户使用安装版。便携版依赖目标电脑已安装 Microsoft Edge WebView2 Runtime。
+- [下载 Windows x64 安装包](https://github.com/ykath/FastViewer/releases/download/windows-v2.0.0/LightPage_2.0.0_windows-x64-setup.exe)
+- [Windows 2.0.0 发布说明](https://github.com/ykath/FastViewer/releases/tag/windows-v2.0.0)
 
 ### Android 1.6.1
 
@@ -40,14 +36,14 @@ Android 最新公开安装包位于 [v1.6.1 Release](https://github.com/ykath/Fa
 
 ### 跨平台阅读能力
 
-- 打开并阅读 Markdown、HTML 文档，渲染失败时可切换到源码或纯文本兜底视图。
+- 两端均可阅读 Markdown 并切换到源码视图。HTML 文档阅读仅适用于 Android。
 - 支持 GFM 表格、任务列表、删除线、自动链接、代码高亮、KaTeX 数学公式和 Mermaid 图表。
 - 根据 Markdown 标题或 HTML 标题自动生成目录，支持章节跳转和当前位置跟随。
 - 支持文内搜索、结果高亮、上一处/下一处跳转。
 - 提供浅色、深色和跟随系统主题，以及正文字号、代码字号、行高、内容宽度等排版设置。
 - 保存最近阅读、收藏、文件库和每份文档的阅读位置。
 - 支持复制 Markdown 源文和带标题、列表、表格、代码、链接及图片的富文本，以及图片、分页长图、PDF 和原始文件导出；Android 还可导出批注摘要。
-- HTML 默认在安全沙箱内渲染，危险脚本、自动跳转、自动下载和远程资源受到限制。
+- Android 默认在安全沙箱内渲染 HTML，限制脚本、自动跳转、自动下载和远程资源。
 - 文档正文、搜索词和批注默认只在本机处理，不自动上传到服务器。
 
 ### Android 1.5.2
@@ -79,7 +75,7 @@ Android 最新公开安装包位于 [v1.6.1 Release](https://github.com/ykath/Fa
 
 ## 平台差异与已知限制
 
-| 能力 | Android 1.6.1 | Windows 1.6.5 |
+| 能力 | Android 1.6.1 | Windows 2.0.0 |
 | --- | --- | --- |
 | 从其他应用/资源管理器打开 | 支持 Android Intent 与系统分享入口 | 支持文件选择、拖放、文件关联和单实例唤起 |
 | ZIP / RAR 文档包 | 支持 ZIP 与 RAR | 支持 ZIP；RAR 会提示先转换为 ZIP |
@@ -93,18 +89,19 @@ Android 最新公开安装包位于 [v1.6.1 Release](https://github.com/ykath/Fa
 其他限制：
 
 - Windows 2.0 可在同一窗口打开多个文档标签，也可新建独立阅读窗口。在「设置 → 文件与启动」可以开启主窗口标签恢复。
-- Windows 只枚举和打开受支持的 Markdown / HTML 文档；目录收藏不是完整的文件管理器或在线工作区。
+- Windows 枚举 Markdown 文档，并可打开包含 Markdown 的 ZIP 文档包。
 - Android 的 RAR 解压依赖当前原生库，不支持 RAR5 或加密压缩包；这类文件请转换为 ZIP 或 RAR4。
 - HTML 默认采用最小权限沙箱策略；被拦截的脚本或远程资源需要用户明确授权，不能假定任意网页应用都能完整运行。
 - Android 1.6.1 使用正式证书签名；Windows 仍未代码签名。调试证书安装的 Android 版本不能直接覆盖正式包。
 
 ## 版本变化
 
-### 2.0.0（Windows 开发分支）
+### 2.0.0（Windows）
 
 - 保留现有阅读界面，首页增加文件分类、固定目录和继续阅读入口，桌面设置按外观、阅读、文件与隐私分组。
 - 顶部标签支持批量打开、关闭和键盘切换，各标签单独保留阅读、查找与源码视图状态。
 - Markdown 表格根据正文宽度换行，窄窗按行组织内容，每张表可单独复制。新增暖纸与高对比主题和 Windows 专用图标。
+- 选区支持复制为富文本、Markdown 或 HTML。新增三款内置主题，PDF 支持白底或主题打印、独立字号及完整表格边框。
 - 同一用户下，现有 NSIS 安装可直接运行新版安装程序原地升级。Windows 发版标签使用 `windows-v*`，本地运行 `build-windows.bat` 生成安装版、便携版和 `SHA256SUMS.txt`。
 
 ### v1.6.5（Windows）
